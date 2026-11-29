@@ -31,6 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Controller
 public class CatalogController {
     static final int PAGE_SIZE = 12;
+    /** Larger page numbers are clamped: page * size must stay a valid query offset. */
+    static final int MAX_PAGE = 100_000;
     static final int MAX_QUERY_LENGTH = 100;
 
     private final Books books;
@@ -63,7 +65,7 @@ public class CatalogController {
         String normalizedType = type == null || type.isBlank() ? "all" : type.trim().toLowerCase(Locale.ROOT);
         String displayQuery = clampQuery(q);
         String normalizedQuery = displayQuery.toLowerCase(Locale.ROOT);
-        int requestedPage = Math.max(page, 0);
+        int requestedPage = Math.min(Math.max(page, 0), MAX_PAGE);
 
         boolean includeNew = "all".equals(normalizedType) || "new".equals(normalizedType);
         boolean includeResell = categoryId == null && ("all".equals(normalizedType) || "resell".equals(normalizedType));
@@ -78,7 +80,7 @@ public class CatalogController {
             communityTypes.add("EXCHANGE");
         }
 
-        Specification<Book> bookSpec = bookFilter(categoryId, normalizedQuery);
+        Specification<Book> bookSpec = bookFilter(categoryId, normalizedQuery).and(CatalogVisibility.sellableBooks());
         Page<Book> bookPage = includeNew
                 ? pageClamped(requestedPage, p -> books.findAll(bookSpec,
                         PageRequest.of(p, PAGE_SIZE, Sort.by("id"))))
@@ -114,6 +116,12 @@ public class CatalogController {
         String displayName = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
         User currentUser = users.findByEmailIgnoreCase(email).orElse(null);
 
+        // Admin moderation buttons: a listing that belongs to an order cannot be deleted, so Delete is not offered.
+        Set<Long> orderedListingIds = filteredCommunity.isEmpty() || !hasRole(authentication, "ROLE_ADMIN")
+                ? Set.of()
+                : Set.copyOf(resellListings.findOrderedIds(filteredCommunity.stream().map(ResellListing::getId).toList()));
+
+        model.addAttribute("orderedListingIds", orderedListingIds);
         model.addAttribute("books", bookPage.getContent());
         model.addAttribute("currentPage", navPage.getNumber());
         model.addAttribute("totalPages", navPage.getTotalPages());
@@ -135,7 +143,7 @@ public class CatalogController {
 
     @GetMapping("/catalog/books/{id}")
     public String bookDetail(@PathVariable long id, Authentication authentication, Model model) {
-        Book book = books.findById(id)
+        Book book = books.findVisibleById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Book not found"));
         String email = authentication.getName();
         User currentUser = users.findByEmailIgnoreCase(email).orElse(null);
@@ -155,7 +163,8 @@ public class CatalogController {
         if (listingTypes.isEmpty()) {
             return Page.empty();
         }
-        return resellListings.findAll(communityFilter(listingTypes, normalizedQuery),
+        return resellListings.findAll(
+                communityFilter(listingTypes, normalizedQuery).and(CatalogVisibility.sellableListings()),
                 PageRequest.of(pageNumber, PAGE_SIZE, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
     }
 
@@ -210,6 +219,10 @@ public class CatalogController {
 
     private static String escapeLike(String value) {
         return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private static boolean hasRole(Authentication authentication, String role) {
+        return authentication.getAuthorities().stream().anyMatch(a -> role.equals(a.getAuthority()));
     }
 
     private static boolean canUseCart(Authentication authentication) {

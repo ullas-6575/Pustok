@@ -11,4 +11,6 @@ import lombok.Getter;
 protected SellerProfile(){}
 public SellerProfile(Long id,String shopName,String phone,String address){this.id=id;this.shopName=shopName;this.phone=phone;this.address=address;this.status="PENDING";}
 public void decide(boolean approved){status=approved?"APPROVED":"REJECTED";}
+/** A rejected or demoted seller applies again. The row stays, because books reference it. */
+public void reapply(String shopName,String phone,String address){this.shopName=shopName;this.phone=phone;this.address=address;this.status="PENDING";}
 }
