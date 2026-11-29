@@ -1,17 +1,16 @@
 package com.example.EPustok.order;
 import com.example.EPustok.identity.*;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
+import com.example.EPustok.support.PostgresIT;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.test.context.support.WithMockUser;
 import java.util.UUID;
 import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.*;
-@SpringBootTest @ActiveProfiles("test") @Transactional @WithMockUser(roles="BUYER")
-class CheckoutServiceIT {
+@Transactional @WithMockUser(roles="BUYER")
+class CheckoutServiceIT extends PostgresIT {
 @Autowired CheckoutService checkout; @Autowired JdbcTemplate jdbc; @Autowired UserRepository users;
 @Test void orderDecrementsStockClearsCartAndDeduplicates(){
 String email="checkout-"+UUID.randomUUID()+"@example.com";

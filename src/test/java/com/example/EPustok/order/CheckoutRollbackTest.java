@@ -2,6 +2,7 @@ package com.example.EPustok.order;
 
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
+import com.example.EPustok.market.CommissionPolicy;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -84,6 +85,7 @@ class CheckoutRollbackTest {
 		var users = usersWith(7L);
 		context.registerBean(UserRepository.class, () -> users);
 		context.registerBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class, fakeDatabase(failingBook)));
+		context.registerBean(CommissionPolicy.class, () -> mock(CommissionPolicy.class));
 		context.registerBean(CheckoutService.class);
 		context.refresh();
 		return context;

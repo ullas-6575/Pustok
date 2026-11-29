@@ -1,5 +1,7 @@
 package com.example.EPustok.order;
 
+import com.example.EPustok.market.CommissionPolicy;
+import org.springframework.context.ApplicationEventPublisher;
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
 import java.lang.reflect.Field;
@@ -28,15 +30,30 @@ class CheckoutServiceTest {
 	@Test void replayOfKnownRequestReturnsExistingOrderWithoutTouchingStock() throws Exception {
 		UUID existing = UUID.randomUUID();
 		var jdbc = jdbcWith(Map.of("FROM purchase_order", List.of(uuidRow(existing))));
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		var result = service.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID(), null);
 		assertEquals(new CheckoutService.PlaceResult(existing, true), result);
 		assertNoWrites(jdbc);
 	}
 
+	@Test void newOrderPublishesOrderPlacedOnceAndAReplayPublishesNothing() throws Exception {
+		var events = mock(ApplicationEventPublisher.class);
+		var jdbc = jdbcWithUpdateResult(Map.of("FROM cart_item", List.of(bookRow(11L, 8L, "Book", "10.00", 1))), 1);
+		var id = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), events)
+				.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID());
+		verify(events).publishEvent(new OrderPlacedEvent(id));
+
+		var replayed = mock(ApplicationEventPublisher.class);
+		var known = jdbcWith(Map.of("FROM purchase_order", List.of(uuidRow(id))));
+		new CheckoutService(known, usersWith(7L), mock(CommissionPolicy.class), replayed)
+				.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID());
+		verifyNoInteractions(replayed);
+	}
+
 	@Test void unknownUserIsUnauthorized() {
-		var service = new CheckoutService(mock(JdbcTemplate.class), mock(UserRepository.class));
+		var service = new CheckoutService(mock(JdbcTemplate.class), mock(UserRepository.class), mock(CommissionPolicy.class),
+				mock(ApplicationEventPublisher.class));
 
 		var ex = assertThrows(ResponseStatusException.class,
 				() -> service.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID()));
@@ -45,7 +62,7 @@ class CheckoutServiceTest {
 
 	@Test void priceChangeSinceCheckoutIsRejectedBeforeAnyWrite() throws Exception {
 		var jdbc = jdbcWith(Map.of("FROM cart_item", List.of(bookRow(11L, 8L, "Book", "125.50", 2))));
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		// The cart now totals 251.00, but the buyer saw 200.00 on the checkout page.
 		var ex = assertThrows(ResponseStatusException.class,
@@ -58,7 +75,7 @@ class CheckoutServiceTest {
 	@Test void expectedTotalIsComparedNumerically() throws Exception {
 		// 251 and 251.00 are the same amount; the check uses compareTo, not equals.
 		var jdbc = jdbcWithUpdateResult(Map.of("FROM cart_item", List.of(bookRow(11L, 8L, "Book", "125.50", 2))), 1);
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		var result = service.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID(), new BigDecimal("251"));
 		assertFalse(result.replayed());
@@ -67,7 +84,7 @@ class CheckoutServiceTest {
 
 	@Test void emptyCartIsRejectedWithConflict() throws Exception {
 		var jdbc = jdbcWith(Map.of());
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		var ex = assertThrows(ResponseStatusException.class,
 				() -> service.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID()));
@@ -79,7 +96,7 @@ class CheckoutServiceTest {
 	@Test void ownBookInCartIsRejected() throws Exception {
 		// Book 11 is sold by user 7, the buyer.
 		var jdbc = jdbcWith(Map.of("FROM cart_item", List.of(bookRow(11L, 7L, "Own book", "10.00", 1))));
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		var ex = assertThrows(ResponseStatusException.class,
 				() -> service.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID()));
@@ -94,13 +111,13 @@ class CheckoutServiceTest {
 	 */
 	@Test void insufficientStockFailsOnConditionalUpdateBeforeAnyOrderRow() throws Exception {
 		var jdbc = jdbcWithUpdateResult(Map.of("FROM cart_item", List.of(bookRow(11L, 8L, "Short book", "10.00", 2))), 0);
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		var ex = assertThrows(ResponseStatusException.class,
 				() -> service.place(EMAIL, "Recipient", "01234567890", "Dhaka", UUID.randomUUID()));
 		assertEquals(HttpStatus.CONFLICT.value(), ex.getStatusCode().value());
 		assertEquals("Stock changed for Short book. Update your cart.", ex.getReason());
-		verify(jdbc).update("UPDATE book SET stock=stock-? WHERE id=? AND stock>=?", 2, 11L, 2);
+		verify(jdbc).update("UPDATE book SET stock=stock-?,version=version+1 WHERE id=? AND stock>=?", 2, 11L, 2);
 		verify(jdbc, never()).update(startsWith("INSERT INTO purchase_order"), ArgumentMatchers.<Object>any());
 		verify(jdbc, never()).update(startsWith("INSERT INTO order_item"), ArgumentMatchers.<Object>any());
 		verify(jdbc, never()).update(startsWith("DELETE FROM cart_item"), ArgumentMatchers.<Object>any());
@@ -137,18 +154,18 @@ class CheckoutServiceTest {
 	@Test void successfulCheckoutTotalsFromDatabasePricesAndSnapshotsThem() throws Exception {
 		UUID request = UUID.randomUUID();
 		var jdbc = jdbcWithUpdateResult(Map.of("FROM cart_item", List.of(bookRow(11L, 8L, "Book", "125.50", 2))), 1);
-		var service = new CheckoutService(jdbc, usersWith(7L));
+		var service = new CheckoutService(jdbc, usersWith(7L), mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
 
 		UUID id = service.place(EMAIL, " Recipient ", "01234567890", "Dhaka", request);
 
 		assertNotNull(id);
 		// Total is computed from the database price (125.50 x 2), not from anything the client sent.
 		verify(jdbc).update(startsWith("INSERT INTO purchase_order"), any(), eq(7L), eq("Recipient"), eq("01234567890"),
-				eq("Dhaka"), eq(new BigDecimal("251.00")), eq(request));
+				eq("Dhaka"), eq(new BigDecimal("251.00")), eq(request), eq("COD"));
 		// The order line keeps an immutable price snapshot.
 		verify(jdbc).update(startsWith("INSERT INTO order_item"), any(), eq(11L), eq(8L), eq("Book"),
 				eq(new BigDecimal("125.50")), eq(2));
-		verify(jdbc).update("UPDATE book SET stock=stock-? WHERE id=? AND stock>=?", 2, 11L, 2);
+		verify(jdbc).update("UPDATE book SET stock=stock-?,version=version+1 WHERE id=? AND stock>=?", 2, 11L, 2);
 		verify(jdbc).update("DELETE FROM cart_item WHERE user_id=?", 7L);
 	}
 
