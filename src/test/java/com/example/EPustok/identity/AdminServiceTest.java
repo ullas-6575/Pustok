@@ -1,6 +1,8 @@
 package com.example.EPustok.identity;
 
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
@@ -17,56 +19,110 @@ class AdminServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final AdminService admin = new AdminService(users, jdbc);
 
-    private static User userWithRole(Role role) {
+    private User account(long id, Role first, Role... rest) {
         User user = new User("Person", "person@example.com", "hash");
-        user.assignRole(role);
+        user.replaceRoles(EnumSet.of(first, rest));
+        when(users.findById(id)).thenReturn(Optional.of(user));
+        when(users.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
         return user;
     }
 
+    private void assertRefused(HttpStatus status, String reason, Runnable action) {
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action::run);
+        assertEquals(status, ex.getStatusCode());
+        assertEquals(reason, ex.getReason());
+        verify(users, never()).save(any(User.class));
+        verifyNoInteractions(jdbc);
+    }
+
     @Test void demotingApprovedSellerResetsSellerProfileSoTheyCanReapply() {
-        User seller = userWithRole(Role.SELLER);
-        when(users.findById(7L)).thenReturn(Optional.of(seller));
-        when(users.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        User seller = account(7L, Role.BUYER, Role.SELLER);
 
-        admin.changeRole(7L, Role.BUYER);
+        var view = admin.changeRoles(7L, Set.of(Role.BUYER));
 
-        assertEquals("BUYER", seller.getRole());
+        assertEquals(EnumSet.of(Role.BUYER), seller.getRoles());
+        assertEquals(java.util.List.of("BUYER"), view.roles());
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).update(sql.capture(), eq(7L));
         assertTrue(sql.getValue().contains("seller_profile"));
         assertTrue(sql.getValue().contains("'REJECTED'"));
     }
 
-    @Test void promotingBuyerToSellerIsStillRefused() {
-        when(users.findById(7L)).thenReturn(Optional.of(userWithRole(Role.BUYER)));
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> admin.changeRole(7L, Role.SELLER));
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
-        verifyNoInteractions(jdbc);
+    @Test void sellerRoleIsOnlyGrantedByApproval() {
+        User buyer = account(7L, Role.BUYER);
+        assertRefused(HttpStatus.BAD_REQUEST, "Use seller application approval",
+                () -> admin.changeRoles(7L, Set.of(Role.BUYER, Role.SELLER)));
+        assertEquals(EnumSet.of(Role.BUYER), buyer.getRoles());
     }
 
-    @Test void buyerDemotionDoesNotTouchSellerProfile() {
-        when(users.findById(8L)).thenReturn(Optional.of(userWithRole(Role.BUYER)));
-        admin.changeRole(8L, Role.BUYER);
-        verifyNoInteractions(jdbc);
+    @Test void adminRoleCannotBeAssigned() {
+        account(7L, Role.BUYER);
+        for (Set<Role> requested : java.util.List.of(Set.of(Role.ADMIN), Set.of(Role.BUYER, Role.ADMIN))) {
+            assertRefused(HttpStatus.BAD_REQUEST, "Admin accounts require controlled provisioning",
+                    () -> admin.changeRoles(7L, requested));
+        }
     }
 
-    @Test void adminAccountsCannotBeDisabledOrChangedHere() {
-        when(users.findById(1L)).thenReturn(Optional.of(userWithRole(Role.ADMIN)));
-        assertThrows(ResponseStatusException.class, () -> admin.setEnabled(1L, false));
-        assertThrows(ResponseStatusException.class, () -> admin.changeRole(1L, Role.BUYER));
+    @Test void theBuyerRoleCannotBeRemoved() {
+        account(7L, Role.BUYER, Role.SELLER);
+        for (Set<Role> requested : java.util.List.<Set<Role>>of(Set.of(), Set.of(Role.SELLER))) {
+            assertRefused(HttpStatus.BAD_REQUEST, "Every account keeps the buyer role",
+                    () -> admin.changeRoles(7L, requested));
+        }
+    }
+
+    @Test void anEmptyFormValueNamesNoRole() {
+        account(8L, Role.BUYER);
+        var wanted = new java.util.HashSet<Role>(java.util.Arrays.asList(Role.BUYER, null));
+        assertEquals(java.util.List.of("BUYER"), admin.changeRoles(8L, wanted).roles());
         verify(users, never()).save(any(User.class));
     }
 
+    @Test void requestingTheCurrentRolesChangesNothing() {
+        account(7L, Role.BUYER, Role.SELLER);
+        account(8L, Role.BUYER);
+        admin.changeRoles(7L, Set.of(Role.BUYER, Role.SELLER));
+        admin.changeRoles(8L, Set.of(Role.BUYER));
+        verify(users, never()).save(any(User.class));
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test void adminAccountsCannotBeDisabledSignedOutOrChangedHere() {
+        account(1L, Role.ADMIN);
+        String reason = "Admin accounts cannot be changed here";
+        assertRefused(HttpStatus.CONFLICT, reason, () -> admin.setEnabled(1L, false));
+        assertRefused(HttpStatus.CONFLICT, reason, () -> admin.changeRoles(1L, Set.of(Role.BUYER)));
+        assertRefused(HttpStatus.CONFLICT, reason, () -> admin.signOutEverywhere(1L));
+    }
+
+    @Test void forcedSignOutRaisesTheTokenVersionOfThatAccountOnly() {
+        account(5L, Role.BUYER);
+        admin.signOutEverywhere(5L);
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), eq(5L));
+        assertTrue(sql.getValue().contains("token_version = token_version + 1"));
+        assertTrue(sql.getValue().contains("where id = ?"));
+    }
+
+    @Test void forcedSignOutOfAnUnknownAccountIsNotFound() {
+        assertRefused(HttpStatus.NOT_FOUND, "User not found", () -> admin.signOutEverywhere(404L));
+    }
+
     @Test void disablingBuyerPersistsFlagWithoutTokenRevocation() {
-        User buyer = userWithRole(Role.BUYER);
-        when(users.findById(2L)).thenReturn(Optional.of(buyer));
-        when(users.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        User buyer = account(2L, Role.BUYER);
 
         AdminService.AccountView view = admin.setEnabled(2L, false);
 
         assertFalse(buyer.isEnabled());
         assertFalse(view.enabled());
         verifyNoInteractions(jdbc);
+    }
+
+    @Test void viewListsEveryRoleWithAReadableLabel() {
+        account(2L, Role.SELLER, Role.BUYER);
+        var view = admin.setEnabled(2L, true);
+        assertEquals(java.util.List.of("BUYER", "SELLER"), view.roles());
+        assertEquals("Buyer, Seller", view.rolesLabel());
     }
 
     @Test void accountListingClampsSizeAndPage() {

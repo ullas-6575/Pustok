@@ -39,20 +39,26 @@ public class AuthController {
                          HttpServletResponse response, RedirectAttributes redirect) {
         if (errors.hasErrors()) return "auth/signup";
         String ip = AuthRateLimiter.clientIp(request);
-        if (limiter.isSignupBlocked(ip)) {
+        var slot = limiter.trySignup(ip);
+        if (slot.isEmpty()) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             errors.reject("throttled", SIGNUP_THROTTLED);
             return "auth/signup";
         }
         try {
+            // A created account keeps its slot, so successful sign-ups are limited too.
             registration.register(form.getName(), form.getEmail(), form.getPassword());
         } catch (RegistrationService.DuplicateEmailException ex) {
-            limiter.recordSignupFailure(ip);
+            // Also keeps its slot: this response reveals that an email is registered.
             errors.rejectValue("email", "duplicate", ex.getMessage());
             return "auth/signup";
         } catch (RegistrationService.InvalidPasswordException ex) {
+            limiter.release(slot.get());
             errors.rejectValue("password", "bytes", ex.getMessage());
             return "auth/signup";
+        } catch (RuntimeException ex) {
+            limiter.release(slot.get());
+            throw ex;
         }
         redirect.addFlashAttribute("message", "Account created. Please sign in.");
         return "redirect:/signin";
@@ -66,7 +72,8 @@ public class AuthController {
         if (errors.hasErrors()) return "auth/signin";
         String ip = AuthRateLimiter.clientIp(request);
         String email = AuthRateLimiter.normalizeEmail(form.getEmail());
-        if (limiter.isLoginBlocked(ip, email)) {
+        var attempt = limiter.tryLogin(ip, email);
+        if (attempt.isEmpty()) {
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             errors.reject("throttled", LOGIN_THROTTLED);
             return "auth/signin";
@@ -74,14 +81,14 @@ public class AuthController {
         try {
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, form.getPassword()));
-            limiter.recordLoginSuccess(email);
+            limiter.loginSucceeded(attempt.get(), ip, email);
             // Renew the pre-login state: drop any HTTP session (flash/CSRF leftovers) and rotate the JWT.
             HttpSession session = request.getSession(false);
             if (session != null) session.invalidate();
-            tokens.cookie(response, tokens.rotate(request, authentication.getName()));
+            tokens.cookie(response, tokens.rotate(request, authentication));
             return "redirect:/catalog";
         } catch (org.springframework.security.core.AuthenticationException ex) {
-            limiter.recordLoginFailure(ip, email);
+            // The reserved attempt stays counted as a failure.
             errors.reject("invalid", "Email or password is incorrect");
             return "auth/signin";
         }
@@ -93,6 +100,12 @@ public class AuthController {
         return "redirect:/signin?logout";
     }
 
+    @PostMapping("/signout-all")
+    public String signoutAll(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        tokens.logoutEverywhere(authentication.getName(), request, response);
+        return "redirect:/signin?signedOutEverywhere";
+    }
+
     public static class SignupForm {
         @NotBlank @Size(max=120) private String name;
         @NotBlank @Email @Size(max=254) private String email;
@@ -102,8 +115,8 @@ public class AuthController {
         public String getPassword(){return password;} public void setPassword(String v){password=v;}
     }
     public static class SigninForm {
-        @NotBlank @Email private String email;
-        @NotBlank private String password;
+        @NotBlank @Email @Size(max=254) private String email;
+        @NotBlank @Size(max=72) private String password;
         public String getEmail(){return email;} public void setEmail(String v){email=v;}
         public String getPassword(){return password;} public void setPassword(String v){password=v;}
     }

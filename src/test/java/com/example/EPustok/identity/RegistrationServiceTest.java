@@ -18,7 +18,7 @@ class RegistrationServiceTest {
         User saved = service.register("  Reader  ", "  Reader@Example.COM ", "password123");
         assertEquals("Reader", saved.getName());
         assertEquals("reader@example.com", saved.getEmail());
-        assertEquals("BUYER", saved.getRole());
+        assertEquals(java.util.EnumSet.of(Role.BUYER), saved.getRoles());
         assertTrue(encoder.matches("password123", saved.getPasswordHash()));
     }
 
