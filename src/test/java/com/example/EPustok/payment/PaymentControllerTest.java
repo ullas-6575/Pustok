@@ -1,5 +1,6 @@
 package com.example.EPustok.payment;
 
+import org.springframework.context.ApplicationEventPublisher;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -24,7 +25,7 @@ class PaymentControllerTest {
 
     @Test void unknownGatewayKeyRedirectsWithMessageAndSavesNothing() throws Exception {
         var store = new PaymentServiceTest.InMemoryPaymentStore();
-        var service = new PaymentService(store, new PaymentGatewayFactory(), buyerRepo());
+        var service = new PaymentService(store, new PaymentGatewayFactory(), buyerRepo(), mock(ApplicationEventPublisher.class));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new PaymentController(service)).build();
         UUID order = UUID.randomUUID();
 
@@ -41,7 +42,7 @@ class PaymentControllerTest {
 
     @Test void mockGatewayIsRejectedWithMessageWhenDisabled() throws Exception {
         var store = new PaymentServiceTest.InMemoryPaymentStore();
-        var service = new PaymentService(store, new PaymentGatewayFactory(false), buyerRepo());
+        var service = new PaymentService(store, new PaymentGatewayFactory(false), buyerRepo(), mock(ApplicationEventPublisher.class));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new PaymentController(service)).build();
         UUID order = UUID.randomUUID();
         store.addOrder(order, 7L, new BigDecimal("251.00"), "PLACED");

@@ -11,7 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 class PaymentGatewayFactoryTest {
 
-    private final PaymentGatewayFactory factory = new PaymentGatewayFactory(true);
+    private final PaymentGatewayFactory factory = new PaymentGatewayFactory(true, true, true);
     private final PaymentGatewayFactory withoutMock = new PaymentGatewayFactory(false);
 
     @Test void factoryReturnsEachGatewayByKey() {
@@ -34,11 +34,24 @@ class PaymentGatewayFactoryTest {
         assertEquals("Unsupported payment method", ex.getReason());
     }
 
-    @Test void realGatewaysStillWorkWhenMockDisabled() {
-        assertInstanceOf(CodGateway.class, withoutMock.select("COD"));
-        assertInstanceOf(BkashGateway.class, withoutMock.select("BKASH"));
-        assertInstanceOf(NagadGateway.class, withoutMock.select("NAGAD"));
-        assertThrows(IllegalArgumentException.class, () -> withoutMock.select("PAYPAL"));
+    @Test void onlyCashOnDeliveryIsAvailableByDefault() {
+        var defaults = new PaymentGatewayFactory();
+        assertInstanceOf(CodGateway.class, defaults.select("COD"));
+        assertFalse(defaults.isBkashEnabled());
+        assertFalse(defaults.isNagadEnabled());
+        for (String key : new String[] {"BKASH", "nagad", "MOCK"}) {
+            var ex = assertThrows(ResponseStatusException.class, () -> defaults.select(key));
+            assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+            assertEquals("Unsupported payment method", ex.getReason());
+        }
+        assertThrows(IllegalArgumentException.class, () -> defaults.select("PAYPAL"));
+    }
+
+    @Test void eachOptionalGatewayIsEnabledOnItsOwn() {
+        var bkashOnly = new PaymentGatewayFactory(false, true, false);
+        assertInstanceOf(BkashGateway.class, bkashOnly.select("BKASH"));
+        assertThrows(ResponseStatusException.class, () -> bkashOnly.select("NAGAD"));
+        assertThrows(ResponseStatusException.class, () -> bkashOnly.select("MOCK"));
     }
 
     @Test void defaultConstructorHasMockDisabled() {

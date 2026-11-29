@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SIMULATED payment | Pustok</title><link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}"><link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/cart.css}"><link rel="stylesheet" th:href="@{/css/checkout.css}"></head>
+<body class="cart-page">
+<th:block th:replace="~{fragments/nav :: site-header(active='')}"></th:block>
+<main class="cart-shell">
+<a class="back-link" th:href="@{/buyer/orders/{id}(id=${checkout.orderId()})}">Back to the order without paying</a>
+<section class="confirmation">
+<p class="notice error" role="note"><strong>SIMULATED payment page.</strong> <span th:text="${'This is not ' + checkout.gatewayName() + '. It is a local test page of Pustok: nothing is sent to any payment provider and no money moves. Never enter a PIN, password or card number.'}"></span></p>
+<h1 th:text="${'Simulated ' + checkout.gatewayName() + ' payment'}"></h1>
+<p class="order-id" th:text="${'Order: ' + checkout.orderId()}"></p>
+<div class="summary-total"><span>Amount</span><strong th:text="${'BDT ' + checkout.amount()}"></strong></div>
+<p>Choose the result the simulated gateway should report.</p>
+<form th:each="o : ${checkout.outcomes()}" th:action="@{/buyer/orders/{id}/payment/callback(id=${checkout.orderId()})}" method="post">
+<input type="hidden" th:each="f : ${o.fields()}" th:name="${f.key}" th:value="${f.value}">
+<button type="submit" th:classappend="${o.outcome().name() == 'SUCCESS'} ? '' : 'btn-secondary'" class="btn btn-block" th:text="${o.outcome().name() == 'SUCCESS' ? 'Simulate successful payment' : (o.outcome().name() == 'FAILURE' ? 'Simulate failed payment' : 'Cancel payment')}"></button>
+</form>
+</section>
+</main>
+<th:block th:replace="~{fragments/nav :: site-footer}"></th:block>
+</body>
+</html>
