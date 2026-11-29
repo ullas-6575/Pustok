@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -40,12 +41,24 @@ public class ResellController {
     private final UserRepository users;
     private final MarketService market;
     private final ExchangeOffers offers;
+    private final Categories categories;
 
-    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers) {
+    @Autowired
+    public ResellController(
+            ResellListings listings,
+            UserRepository users,
+            MarketService market,
+            ExchangeOffers offers,
+            Categories categories) {
         this.listings = listings;
         this.users = users;
         this.market = market;
         this.offers = offers;
+        this.categories = categories;
+    }
+
+    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers) {
+        this(listings, users, market, offers, null);
     }
 
     public record ResellForm(
@@ -55,12 +68,14 @@ public class ResellController {
             @NotBlank String bookCondition,
             @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal price,
             @Size(max = 255) String desiredBook,
-            @Size(max = 500) String description) {}
+            @Size(max = 500) String description,
+            Long categoryId) {}
 
     public record ResellEditForm(
             @NotBlank String bookCondition,
             @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal price,
-            @Size(max = 500) String description) {}
+            @Size(max = 500) String description,
+            Long categoryId) {}
 
     public record ExchangeOfferForm(
             @NotBlank @Size(max = 255) String offeredTitle,
@@ -107,6 +122,9 @@ public class ResellController {
         model.addAttribute("offerListingTitles", offerListingTitles);
         model.addAttribute("currentUserId", user.getId());
         model.addAttribute("displayName", email.contains("@") ? email.substring(0, email.indexOf('@')) : email);
+        if (categories != null) {
+            model.addAttribute("categories", categories.findAll());
+        }
         return "resell";
     }
 
@@ -128,6 +146,9 @@ public class ResellController {
             if ("RESELL".equals(type) && form.price() == null) {
                 return failed(flash, "Please enter a price for a resell listing.");
             }
+            if ("RESELL".equals(type) && form.categoryId() == null) {
+                return failed(flash, MarketLimits.CATEGORY_REQUIRED);
+            }
 
             User user = currentUser(authentication);
             BigDecimal price = "RESELL".equals(type) ? form.price() : null;
@@ -144,7 +165,8 @@ public class ResellController {
                     condition,
                     price,
                     desired,
-                    desc));
+                    desc,
+                    "RESELL".equals(type) ? form.categoryId() : null));
 
             flash.addFlashAttribute("message", "RESELL".equals(type)
                     ? "Your used book is now listed in the Resell catalog."
@@ -171,7 +193,7 @@ public class ResellController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid condition");
             }
             String desc = form.description() == null ? "" : form.description().trim();
-            market.updateResell(authentication.getName(), id, condition, form.price(), desc);
+            market.updateResell(authentication.getName(), id, condition, form.price(), desc, form.categoryId());
             flash.addFlashAttribute("message", "Your listing has been updated.");
         } catch (ResponseStatusException e) {
             return failed(flash, reasonOf(e));

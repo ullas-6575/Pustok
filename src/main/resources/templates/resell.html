@@ -42,6 +42,12 @@
             <option value="FAIR">Fair</option>
           </select>
         </label>
+        <label class="field-label" id="categoryField">Category
+          <select name="categoryId" id="categoryInput" required>
+            <option value="">Choose a category</option>
+            <option th:each="category : ${categories}" th:value="${category.id}" th:text="${category.name}"></option>
+          </select>
+        </label>
         <label class="field-label" id="priceField">Price (BDT)
           <input name="price" id="priceInput" type="number" min="0.01" step="0.01" placeholder="e.g. 250.00" required>
         </label>
@@ -99,6 +105,13 @@
           <label th:if="${item.listingType == 'RESELL'}">Price (BDT)
             <input name="price" type="number" min="0.01" step="0.01" required th:value="${item.price}">
           </label>
+          <label th:if="${item.listingType == 'RESELL'}">Category
+            <select name="categoryId" required>
+              <option value="">Choose a category</option>
+              <option th:each="category : ${categories}" th:value="${category.id}" th:text="${category.name}"
+                      th:selected="${category.id == item.categoryId}"></option>
+            </select>
+          </label>
           <label>Notes
             <input name="description" maxlength="500" th:value="${item.description}">
           </label>
@@ -151,15 +164,22 @@
     var type = document.getElementById('listingType').value;
     var priceField = document.getElementById('priceField');
     var priceInput = document.getElementById('priceInput');
+    var categoryField = document.getElementById('categoryField');
+    var categoryInput = document.getElementById('categoryInput');
     var desiredField = document.getElementById('desiredBookField');
     if (type === 'EXCHANGE') {
       priceField.style.display = 'none';
       priceInput.required = false;
       priceInput.value = '';
+      categoryField.style.display = 'none';
+      categoryInput.required = false;
+      categoryInput.value = '';
       desiredField.style.display = 'flex';
     } else {
       priceField.style.display = 'flex';
       priceInput.required = true;
+      categoryField.style.display = 'flex';
+      categoryInput.required = true;
       desiredField.style.display = 'none';
     }
   }
