@@ -33,6 +33,7 @@ class ChatStompInterceptorTest {
 
     private ChatService chatService;
     private JdbcTemplate jdbc;
+    private ChatStompInterceptor guard;
     private ChannelInterceptor inbound;
     private ChannelInterceptor outbound;
 
@@ -40,17 +41,26 @@ class ChatStompInterceptorTest {
     void setUp() {
         chatService = mock(ChatService.class);
         jdbc = mock(JdbcTemplate.class);
-        ChatStompInterceptor guard = new ChatStompInterceptor(chatService, jdbc);
+        guard = new ChatStompInterceptor(chatService, jdbc);
         inbound = guard.inboundInterceptor();
         outbound = guard.outboundInterceptor();
-        // Token "jti-1" is not revoked
-        when(jdbc.queryForObject(anyString(), eq(Long.class), eq("jti-1"))).thenReturn(0L);
+        // Token "jti-1" of an enabled account with version 0 is active
+        active(OFFERER, "jti-1", true);
+        active(OUTSIDER, "jti-1", true);
+        when(chatService.isParticipant(OFFERER, 99L)).thenReturn(true);
     }
 
-    private static Map<String, Object> handshake(String jti) {
+    /** What the database answers for "is this token of this account still usable". */
+    private void active(String email, String jti, boolean value) {
+        when(jdbc.queryForObject(anyString(), eq(Boolean.class), eq(email), eq(0), eq(jti))).thenReturn(value);
+    }
+
+    private static Map<String, Object> handshake(String email, String jti) {
         Map<String, Object> attributes = new HashMap<>();
         attributes.put(ChatHandshakeInterceptor.JTI_ATTRIBUTE, jti);
         attributes.put(ChatHandshakeInterceptor.EXPIRES_AT_ATTRIBUTE, Instant.now().plusSeconds(3600));
+        attributes.put(ChatHandshakeInterceptor.EMAIL_ATTRIBUTE, email);
+        attributes.put(ChatHandshakeInterceptor.TOKEN_VERSION_ATTRIBUTE, 0);
         return attributes;
     }
 
@@ -69,6 +79,10 @@ class ChatStompInterceptorTest {
         return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
+    private static Message<byte[]> offerer(StompCommand command, String destination) {
+        return stomp(command, "s1", handshake(OFFERER, "jti-1"), OFFERER, destination);
+    }
+
     private static Message<byte[]> brokerMessage(String sessionId, String destination) {
         SimpMessageHeaderAccessor accessor = SimpMessageHeaderAccessor.create(SimpMessageType.MESSAGE);
         accessor.setSessionId(sessionId);
@@ -77,77 +91,139 @@ class ChatStompInterceptorTest {
         return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 
+    private void assertRefused(Message<byte[]> message, String description) {
+        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(message, null), description);
+    }
+
+    private void assertAccepted(Message<byte[]> message) {
+        assertSame(message, inbound.preSend(message, null));
+    }
+
     @Test
     void subscribeByParticipantIsAllowed() {
-        when(chatService.isParticipant(OFFERER, 99L)).thenReturn(true);
-        Message<byte[]> subscribe = stomp(StompCommand.SUBSCRIBE, "s1", handshake("jti-1"), OFFERER, "/topic/chat/99");
+        assertAccepted(offerer(StompCommand.SUBSCRIBE, "/topic/chat/99"));
+    }
 
-        assertSame(subscribe, inbound.preSend(subscribe, null));
+    @Test
+    void subscribeToTheOwnErrorQueueIsAllowed() {
+        assertAccepted(offerer(StompCommand.SUBSCRIBE, "/user/queue/errors"));
     }
 
     @Test
     void subscribeByNonParticipantIsRejected() {
-        when(chatService.isParticipant(OUTSIDER, 99L)).thenReturn(false);
-        Message<byte[]> subscribe = stomp(StompCommand.SUBSCRIBE, "s2", handshake("jti-1"), OUTSIDER, "/topic/chat/99");
-
-        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(subscribe, null));
+        assertRefused(stomp(StompCommand.SUBSCRIBE, "s2", handshake(OUTSIDER, "jti-1"), OUTSIDER, "/topic/chat/99"),
+                "outsider");
     }
 
     @Test
-    void malformedConversationIdsAreRejectedWithoutAnyLookup() {
+    void everyOtherSubscriptionIncludingAntPatternsIsRejectedWithoutAnyLookup() {
         List<String> destinations = List.of(
-                "/topic/chat/", "/topic/chat/0", "/topic/chat/007", "/topic/chat/12x",
-                "/topic/chat/*", "/topic/chat/99/extra");
+                "/topic/**", "/topic/*", "/topic/*/99", "/topic/ch*/99", "/topic/?hat/99", "/**", "/topic",
+                "/topic/{name}/99", "/queue/**", "/queue/errors-user-s2", "/user/**", "/user/queue/*",
+                "/user/offerer@example.com/queue/errors", "/app/chat/99",
+                "/topic/chat", "/topic/chat/", "/topic/chat/0", "/topic/chat/007", "/topic/chat/12x",
+                "/topic/chat/*", "/topic/chat/**", "/topic/chat/99/extra", "/topic/chat/99/**",
+                "/topic/chat/1234567890123456789");
         for (String destination : destinations) {
-            Message<byte[]> subscribe = stomp(StompCommand.SUBSCRIBE, "s1", handshake("jti-1"), OFFERER, destination);
-            assertThrows(MessageDeliveryException.class, () -> inbound.preSend(subscribe, null), destination);
+            assertRefused(offerer(StompCommand.SUBSCRIBE, destination), destination);
         }
+        assertRefused(offerer(StompCommand.SUBSCRIBE, null), "no destination");
         verify(chatService, never()).isParticipant(anyString(), anyLong());
     }
 
     @Test
-    void clientSendToBrokerTopicIsRejectedButAppSendPasses() {
-        Message<byte[]> topicSend = stomp(StompCommand.SEND, "s1", handshake("jti-1"), OFFERER, "/topic/chat/99");
-        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(topicSend, null));
-
-        Message<byte[]> appSend = stomp(StompCommand.SEND, "s1", handshake("jti-1"), OFFERER, "/app/chat/99");
-        assertSame(appSend, inbound.preSend(appSend, null));
+    void sendIsAllowedOnlyToTheChatHandler() {
+        assertAccepted(offerer(StompCommand.SEND, "/app/chat/99"));
+        for (String destination : List.of("/topic/chat/99", "/topic/**", "/queue/errors-user-s2",
+                "/user/offerer@example.com/queue/errors", "/app/chat/", "/app/chat/99/x", "/app/chat/**", "/app/other")) {
+            assertRefused(offerer(StompCommand.SEND, destination), destination);
+        }
     }
 
     @Test
-    void revokedTokenCannotSendOrSubscribe() {
-        when(jdbc.queryForObject(anyString(), eq(Long.class), eq("jti-revoked"))).thenReturn(1L);
-        Message<byte[]> send = stomp(StompCommand.SEND, "s3", handshake("jti-revoked"), OFFERER, "/app/chat/99");
-        Message<byte[]> subscribe = stomp(StompCommand.SUBSCRIBE, "s3", handshake("jti-revoked"), OFFERER, "/topic/chat/99");
+    void clientFramesOutsideTheAllowlistAreRejected() {
+        for (StompCommand command : List.of(StompCommand.MESSAGE, StompCommand.ACK, StompCommand.NACK,
+                StompCommand.BEGIN, StompCommand.COMMIT, StompCommand.ABORT, StompCommand.CONNECTED,
+                StompCommand.RECEIPT, StompCommand.ERROR)) {
+            assertRefused(offerer(command, "/topic/chat/99"), command + " to the broker");
+            assertRefused(offerer(command, "/app/chat/99"), command + " to the handler");
+        }
+    }
 
-        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(send, null));
-        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(subscribe, null));
+    @Test
+    void connectUnsubscribeDisconnectAndHeartbeatsPass() {
+        assertAccepted(offerer(StompCommand.CONNECT, null));
+        assertAccepted(offerer(StompCommand.STOMP, null));
+        assertAccepted(offerer(StompCommand.UNSUBSCRIBE, null));
+        assertAccepted(offerer(StompCommand.DISCONNECT, null));
+
+        StompHeaderAccessor heartbeat = StompHeaderAccessor.createForHeartbeat();
+        heartbeat.setSessionId("s1");
+        assertAccepted(MessageBuilder.createMessage(new byte[0], heartbeat.getMessageHeaders()));
+        // The server creates this one itself when a socket closes; it must reach the broker.
+        SimpMessageHeaderAccessor closed = SimpMessageHeaderAccessor.create(SimpMessageType.DISCONNECT);
+        closed.setSessionId("s1");
+        assertAccepted(MessageBuilder.createMessage(new byte[0], closed.getMessageHeaders()));
+        // A command-less broker message from a client side channel is not accepted.
+        assertRefused(brokerMessage("s1", "/topic/chat/99"), "command-less MESSAGE");
+    }
+
+    @Test
+    void inactiveTokenOrAccountCannotConnectSubscribeSendOrUnsubscribe() {
+        // The query covers revocation, the enabled flag and the token version.
+        active(OFFERER, "jti-1", false);
+        for (StompCommand command : List.of(StompCommand.CONNECT, StompCommand.SUBSCRIBE, StompCommand.SEND,
+                StompCommand.UNSUBSCRIBE)) {
+            assertRefused(offerer(command, command == StompCommand.SEND ? "/app/chat/99" : "/topic/chat/99"),
+                    command.name());
+        }
     }
 
     @Test
     void expiredHandshakeTokenIsRejected() {
-        Map<String, Object> attributes = handshake("jti-1");
+        Map<String, Object> attributes = handshake(OFFERER, "jti-1");
         attributes.put(ChatHandshakeInterceptor.EXPIRES_AT_ATTRIBUTE, Instant.now().minusSeconds(1));
-        Message<byte[]> send = stomp(StompCommand.SEND, "s4", attributes, OFFERER, "/app/chat/99");
 
-        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(send, null));
+        assertRefused(stomp(StompCommand.SEND, "s4", attributes, OFFERER, "/app/chat/99"), "expired");
     }
 
     @Test
-    void sessionWithoutHandshakeTokenIsRejected() {
-        Message<byte[]> send = stomp(StompCommand.SEND, "s5", new HashMap<>(), OFFERER, "/app/chat/99");
-
-        assertThrows(MessageDeliveryException.class, () -> inbound.preSend(send, null));
+    void sessionWithoutHandshakeTokenOrWithAnotherPrincipalIsRejected() {
+        assertRefused(stomp(StompCommand.SEND, "s5", new HashMap<>(), OFFERER, "/app/chat/99"), "no token");
+        assertRefused(stomp(StompCommand.SEND, "s5", handshake(OFFERER, "jti-1"), null, "/app/chat/99"), "no user");
+        assertRefused(stomp(StompCommand.SEND, "s5", handshake(OFFERER, "jti-1"), OUTSIDER, "/app/chat/99"), "mismatch");
     }
 
     @Test
-    void outboundChatMessagesStopOnceTheTokenIsRevoked() {
-        inbound.preSend(stomp(StompCommand.CONNECT, "s6", handshake("jti-1"), OFFERER, null), null);
+    void outboundDeliversOnlyOwnChatsAndOwnErrorQueue() {
+        inbound.preSend(offerer(StompCommand.CONNECT, null), null);
 
-        Message<byte[]> live = brokerMessage("s6", "/topic/chat/99");
-        assertSame(live, outbound.preSend(live, null));
+        Message<byte[]> chat = brokerMessage("s1", "/topic/chat/99");
+        assertSame(chat, outbound.preSend(chat, null));
+        Message<byte[]> error = brokerMessage("s1", "/queue/errors-users1");
+        assertSame(error, outbound.preSend(error, null));
 
-        when(jdbc.queryForObject(anyString(), eq(Long.class), eq("jti-1"))).thenReturn(1L);
-        assertNull(outbound.preSend(brokerMessage("s6", "/topic/chat/99"), null));
+        assertNull(outbound.preSend(brokerMessage("s1", "/topic/chat/100"), null), "not a participant");
+        assertNull(outbound.preSend(brokerMessage("s1", "/queue/errors-users2"), null), "another session's queue");
+        assertNull(outbound.preSend(brokerMessage("s1", "/topic/other"), null), "unlisted destination");
+        assertNull(outbound.preSend(brokerMessage("unknown", "/topic/chat/99"), null), "unknown session");
+    }
+
+    @Test
+    void outboundMessagesStopOnceTheTokenOrAccountIsNoLongerActive() {
+        inbound.preSend(offerer(StompCommand.CONNECT, null), null);
+
+        active(OFFERER, "jti-1", false);
+
+        assertNull(outbound.preSend(brokerMessage("s1", "/topic/chat/99"), null));
+        assertNull(outbound.preSend(brokerMessage("s1", "/queue/errors-users1"), null));
+    }
+
+    @Test
+    void disconnectedSessionsAreForgotten() {
+        inbound.preSend(offerer(StompCommand.CONNECT, null), null);
+        inbound.preSend(offerer(StompCommand.DISCONNECT, null), null);
+
+        assertNull(outbound.preSend(brokerMessage("s1", "/topic/chat/99"), null));
     }
 }

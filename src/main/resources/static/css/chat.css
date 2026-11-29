@@ -136,8 +136,60 @@
 }
 .chat-input-form input { flex: 1; min-width: 0; }
 
+.load-earlier { align-self: center; margin: var(--space-3) 0; }
+.chat-error { margin: var(--space-3) var(--space-5) 0; }
+.chat-error[hidden] { display: none; }
+
 @media (max-width: 759px) {
   .chat-room-head, .chat-input-form { padding: var(--space-4); }
   .chat-messages { padding: var(--space-4); }
   .msg-bubble { max-width: 86%; }
 }
+
+/* Photos: sent in a bubble (the image links to the full-size file) and chosen before sending. */
+.msg-image-link { display: block; margin-bottom: var(--space-2); max-width: 100%; }
+.msg-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  width: auto;
+  height: auto;
+  border: var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+  object-fit: contain;
+}
+
+.chat-image-form {
+  padding: var(--space-3) var(--space-5) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--surface);
+}
+.image-picker { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.image-hint { font-size: var(--text-xs); color: var(--muted); }
+.image-compose {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  padding: var(--space-3);
+  border: var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+.image-preview {
+  width: 128px;
+  height: 128px;
+  flex: 0 0 auto;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+  border: var(--border);
+  background: var(--surface);
+}
+.image-compose-body { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-width: 0; }
+.image-compose-body label { font-size: var(--text-xs); color: var(--muted); }
+.image-compose-body input { width: 100%; }
+.image-name { margin: 0; font-size: var(--text-xs); color: var(--muted); overflow-wrap: anywhere; }
+.image-compose-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.chat-image-form[aria-busy="true"] { opacity: 0.7; }

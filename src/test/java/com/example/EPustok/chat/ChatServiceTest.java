@@ -4,9 +4,11 @@ import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
 import com.example.EPustok.market.ResellListing;
 import com.example.EPustok.market.ResellListings;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -18,6 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ChatServiceTest {
@@ -55,7 +59,7 @@ class ChatServiceTest {
         when(conversations.findByListingIdAndOffererId(10L, 2L)).thenReturn(Optional.empty());
         when(conversations.save(any(ExchangeConversation.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ChatService service = new ChatService(conversations, messages, listings, users);
+        ChatService service = new ChatService(conversations, messages, listings, users, new com.example.EPustok.time.DisplayTime("Asia/Dhaka"));
 
         // Owner cannot start a chat with themselves
         assertThrows(ResponseStatusException.class, () -> service.openOrGetConversation("owner@example.com", 10L));
@@ -91,7 +95,7 @@ class ChatServiceTest {
         when(users.findByEmailIgnoreCase("nobody@example.com")).thenReturn(Optional.empty());
         when(conversations.findById(99L)).thenReturn(Optional.of(new ExchangeConversation(10L, 1L, 2L)));
 
-        ChatService service = new ChatService(conversations, mock(ExchangeChatMessages.class), mock(ResellListings.class), users);
+        ChatService service = new ChatService(conversations, mock(ExchangeChatMessages.class), mock(ResellListings.class), users, new com.example.EPustok.time.DisplayTime("Asia/Dhaka"));
 
         assertTrue(service.isParticipant("owner@example.com", 99L));
         assertTrue(service.isParticipant("offerer@example.com", 99L));
@@ -105,7 +109,7 @@ class ChatServiceTest {
                 mock(ExchangeConversations.class),
                 mock(ExchangeChatMessages.class),
                 mock(ResellListings.class),
-                mock(UserRepository.class));
+                mock(UserRepository.class), new com.example.EPustok.time.DisplayTime("Asia/Dhaka"));
 
         for (int i = 0; i < 5; i++) {
             service.reserveSendSlot(7L, 1_000L + i);
@@ -139,8 +143,50 @@ class ChatServiceTest {
         when(conversations.save(any(ExchangeConversation.class)))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
 
-        ChatService service = new ChatService(conversations, mock(ExchangeChatMessages.class), listings, users);
+        ChatService service = new ChatService(conversations, mock(ExchangeChatMessages.class), listings, users, new com.example.EPustok.time.DisplayTime("Asia/Dhaka"));
 
         assertSame(winner, service.openOrGetConversation("offerer@example.com", 10L));
+    }
+
+    @Test
+    void disabledAccountCannotSendMessages() throws Exception {
+        ExchangeConversations conversations = mock(ExchangeConversations.class);
+        ExchangeChatMessages messages = mock(ExchangeChatMessages.class);
+        UserRepository users = mock(UserRepository.class);
+
+        User offerer = userWithId(2L, "Offerer", "offerer@example.com");
+        offerer.setEnabled(false);
+        when(users.findByEmailIgnoreCase("offerer@example.com")).thenReturn(Optional.of(offerer));
+        when(conversations.findById(99L)).thenReturn(Optional.of(new ExchangeConversation(10L, 1L, 2L)));
+
+        ChatService service = new ChatService(conversations, messages, mock(ResellListings.class), users, new com.example.EPustok.time.DisplayTime("Asia/Dhaka"));
+
+        ResponseStatusException refused = assertThrows(ResponseStatusException.class,
+                () -> service.sendMessage("offerer@example.com", 99L, "Hello"));
+        assertEquals(HttpStatus.FORBIDDEN, refused.getStatusCode());
+        verify(messages, never()).save(any(ExchangeChatMessage.class));
+    }
+
+    @Test
+    void historyReadsOneBoundedPageAndReturnsItOldestFirst() throws Exception {
+        ExchangeConversations conversations = mock(ExchangeConversations.class);
+        ExchangeChatMessages messages = mock(ExchangeChatMessages.class);
+        UserRepository users = mock(UserRepository.class);
+
+        User offerer = userWithId(2L, "Offerer", "offerer@example.com");
+        when(users.findByEmailIgnoreCase("offerer@example.com")).thenReturn(Optional.of(offerer));
+        when(conversations.findById(99L)).thenReturn(Optional.of(new ExchangeConversation(10L, 1L, 2L)));
+        Limit page = Limit.of(ChatService.HISTORY_PAGE_SIZE);
+        when(messages.findByConversationIdOrderByIdDesc(99L, page)).thenReturn(List.of(
+                new ExchangeChatMessage(99L, 2L, "newest"), new ExchangeChatMessage(99L, 2L, "older")));
+        when(messages.findByConversationIdAndIdLessThanOrderByIdDesc(99L, 50L, page))
+                .thenReturn(List.of(new ExchangeChatMessage(99L, 2L, "earlier")));
+
+        ChatService service = new ChatService(conversations, messages, mock(ResellListings.class), users, new com.example.EPustok.time.DisplayTime("Asia/Dhaka"));
+
+        assertEquals(List.of("older", "newest"), service.history("offerer@example.com", 99L)
+                .stream().map(ChatService.ChatMessageView::content).toList());
+        assertEquals(List.of("earlier"), service.history("offerer@example.com", 99L, 50L)
+                .stream().map(ChatService.ChatMessageView::content).toList());
     }
 }
