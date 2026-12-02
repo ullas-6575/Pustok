@@ -1,4 +1,5 @@
 package com.example.EPustok.order;
+import org.springframework.context.ApplicationEventPublisher;
 import com.example.EPustok.identity.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -14,11 +15,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class ShipmentServiceTest {
 private static final String LOCK="SELECT id FROM purchase_order WHERE id=? FOR UPDATE";
 private static final String PAID="SELECT COUNT(*) FROM payment_payments WHERE order_id=? AND (status='COMPLETED' OR gateway='COD')";
+private static final String OWN="SELECT COUNT(*) FROM seller_shipment WHERE order_id=? AND seller_id=?";
 private static final String SHIP="UPDATE seller_shipment SET status=? WHERE order_id=? AND seller_id=? AND status=?";
 
 @Test void sellerUpdateIsScopedAndCannotConfirmDelivery() throws Exception {
 var jdbc=mock(JdbcTemplate.class);var users=sellerRepo();
-UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,users);
+UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,users,mock(ApplicationEventPublisher.class));
+owns(jdbc,id,1);
 lockExists(jdbc,id);
 paid(jdbc,id,1);
 when(jdbc.update(SHIP,"PROCESSING",id,7L,"PLACED")).thenReturn(1);
@@ -29,7 +32,8 @@ assertThrows(ResponseStatusException.class,()->service.advance("s@example.com",i
 }
 
 @Test void unpaidOrderCannotMoveToProcessing() throws Exception {
-var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo());
+var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo(),mock(ApplicationEventPublisher.class));
+owns(jdbc,id,1);
 lockExists(jdbc,id);
 paid(jdbc,id,0);
 var ex=assertThrows(ResponseStatusException.class,()->service.advance("s@example.com",id,OrderTracking.Status.PROCESSING));
@@ -39,7 +43,8 @@ assertNoUpdates(jdbc);
 }
 
 @Test void adminCannotShipUnpaidOrder() throws Exception {
-var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo());
+var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo(),mock(ApplicationEventPublisher.class));
+owns(jdbc,id,1);
 lockExists(jdbc,id);
 paid(jdbc,id,0);
 var ex=assertThrows(ResponseStatusException.class,()->service.adminAdvance(id,7L,OrderTracking.Status.SHIPPED));
@@ -48,17 +53,56 @@ assertNoUpdates(jdbc);
 }
 
 @Test void unknownOrderIsNotFoundInsteadOfServerError() throws Exception {
-var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo());
+var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo(),mock(ApplicationEventPublisher.class));
 when(jdbc.query(eq(LOCK),any(RowMapper.class),eq(id))).thenReturn(List.of());
 var ex=assertThrows(ResponseStatusException.class,()->service.advance("s@example.com",id,OrderTracking.Status.PROCESSING));
 assertEquals(HttpStatus.NOT_FOUND,ex.getStatusCode());
 assertNoUpdates(jdbc);
 }
 
+/** Another seller's shipment is refused before the order's payment is looked at, so a paid order cannot be told apart. */
+@Test void aShipmentThatIsNotTheCallersIsNotFoundBeforeThePaymentIsChecked() throws Exception {
+var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo(),mock(ApplicationEventPublisher.class));
+owns(jdbc,id,0);
+lockExists(jdbc,id);
+paid(jdbc,id,0);
+var ex=assertThrows(ResponseStatusException.class,()->service.advance("s@example.com",id,OrderTracking.Status.PROCESSING));
+assertEquals(HttpStatus.NOT_FOUND,ex.getStatusCode());
+assertEquals("Shipment not found.",ex.getReason());
+verify(jdbc,never()).query(eq(LOCK),any(RowMapper.class),eq(id));
+verify(jdbc,never()).queryForObject(eq(PAID),eq(Integer.class),eq(id));
+assertNoUpdates(jdbc);
+}
+
+@Test void sellersCannotSetReturnedSoOnlyAnAdminRestocks() throws Exception {
+var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var service=new ShipmentService(jdbc,sellerRepo(),mock(ApplicationEventPublisher.class));
+var ex=assertThrows(ResponseStatusException.class,()->service.advance("s@example.com",id,OrderTracking.Status.RETURNED));
+assertEquals(HttpStatus.BAD_REQUEST,ex.getStatusCode());
+assertEquals("Sellers cannot set this status",ex.getReason());
+verifyNoInteractions(jdbc);
+}
+
+@Test void deliveringACashOrderPublishesPaymentCompletedOnlyWhenThisCallCollectsIt() throws Exception {
+var jdbc=mock(JdbcTemplate.class);UUID id=UUID.randomUUID();var events=mock(ApplicationEventPublisher.class);var service=new ShipmentService(jdbc,sellerRepo(),events);
+owns(jdbc,id,1);
+lockExists(jdbc,id);
+paid(jdbc,id,1);
+when(jdbc.update(SHIP,"DELIVERED",id,7L,"SHIPPED")).thenReturn(1);
+when(jdbc.queryForList("SELECT status FROM seller_shipment WHERE order_id=?",String.class,id)).thenReturn(List.of("DELIVERED"));
+when(jdbc.update(contains("gateway='COD' AND status='PENDING'"),eq(id))).thenReturn(1,0);
+service.adminAdvance(id,7L,OrderTracking.Status.DELIVERED);
+service.adminAdvance(id,7L,OrderTracking.Status.DELIVERED);
+verify(events,times(1)).publishEvent(new com.example.EPustok.payment.PaymentCompletedEvent(id));
+}
+
 @Test void sellerListExcludesCancelledShipments() throws Exception {
-var jdbc=mock(JdbcTemplate.class);var service=new ShipmentService(jdbc,sellerRepo());
+var jdbc=mock(JdbcTemplate.class);var service=new ShipmentService(jdbc,sellerRepo(),mock(ApplicationEventPublisher.class));
 service.mine("s@example.com",0);
 verify(jdbc).queryForList(contains("s.status<>'CANCELLED'"),eq(7L),eq(0));
+}
+
+private static void owns(JdbcTemplate jdbc,UUID id,int count){
+when(jdbc.queryForObject(OWN,Integer.class,id,7L)).thenReturn(count);
 }
 
 private static void lockExists(JdbcTemplate jdbc,UUID id){

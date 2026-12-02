@@ -1,9 +1,13 @@
 package com.example.EPustok.payment;
 
+import org.springframework.context.ApplicationEventPublisher;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.EPustok.identity.User;
@@ -37,12 +41,27 @@ class PaymentServiceTest {
     private InMemoryPaymentStore store;
     private RecordingFactory factory;
     private PaymentService service;
+    private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
 
     @BeforeEach void setUp() throws Exception {
         store = new InMemoryPaymentStore();
         factory = new RecordingFactory();
-        service = new PaymentService(store, factory, users(Map.of(BUYER, BUYER_ID, OTHER, OTHER_ID)));
+        service = new PaymentService(store, factory, users(Map.of(BUYER, BUYER_ID, OTHER, OTHER_ID)), events);
         store.addOrder(order, BUYER_ID, TOTAL, "PLACED");
+    }
+
+    @Test void completedPaymentPublishesOneEventAndAReplayPublishesNoMore() {
+        service.pay(BUYER, order, "MOCK", K1, null);
+        service.pay(BUYER, order, "MOCK", K1, null);
+
+        verify(events, times(1)).publishEvent(new PaymentCompletedEvent(order));
+    }
+
+    @Test void pendingAndDeclinedPaymentsPublishNothing() {
+        service.pay(BUYER, order, "MOCK", K1, MockGateway.DECLINE_MARKER);
+        service.pay(BUYER, order, "COD", K2, null);
+
+        verifyNoInteractions(events);
     }
 
     @Test void unknownGatewayKeyIsRejectedAndNothingIsSaved() {
@@ -143,7 +162,7 @@ class PaymentServiceTest {
     }
 
     @Test void mockGatewayIsRejectedWhenDisabledAndNothingIsCharged() throws Exception {
-        var disabled = new PaymentService(store, new PaymentGatewayFactory(false), users(Map.of(BUYER, BUYER_ID)));
+        var disabled = new PaymentService(store, new PaymentGatewayFactory(false), users(Map.of(BUYER, BUYER_ID)), mock(ApplicationEventPublisher.class));
 
         var ex = assertThrows(ResponseStatusException.class, () -> disabled.pay(BUYER, order, "MOCK", K1, null));
         assertEquals(HttpStatus.BAD_REQUEST.value(), ex.getStatusCode().value());
@@ -161,7 +180,132 @@ class PaymentServiceTest {
         assertTrue(store.payments.isEmpty());
     }
 
+    @Test void adminConfirmsPendingOnlinePaymentAndOrderMovesToProcessing() {
+        var enabled = new PaymentService(store, new PaymentGatewayFactory(false, true, false), usersUnchecked(), events);
+        enabled.pay(BUYER, order, "BKASH", K1, null);
+        assertEquals("BKASH", store.methods.get(order));
+
+        enabled.confirm(order, seen(order));
+        verify(events).publishEvent(new PaymentCompletedEvent(order));
+
+        assertEquals(PaymentStatus.COMPLETED, store.payments.get(0).status());
+        assertEquals("PROCESSING", store.orders.get(order).status());
+        assertEquals(HttpStatus.CONFLICT,
+                assertThrows(ResponseStatusException.class, () -> enabled.fail(order, seen(order))).getStatusCode());
+    }
+
+    @Test void adminFailsPendingPaymentThenBuyerRetries() {
+        var enabled = new PaymentService(store, new PaymentGatewayFactory(false, true, true), usersUnchecked(), mock(ApplicationEventPublisher.class));
+        enabled.pay(BUYER, order, "BKASH", K1, null);
+
+        enabled.fail(order, seen(order));
+        assertEquals(PaymentStatus.FAILED, store.payments.get(0).status());
+        assertEquals("PLACED", store.orders.get(order).status());
+
+        assertEquals(PaymentStatus.PENDING, enabled.pay(BUYER, order, "NAGAD", K2, null).status());
+        assertEquals("NAGAD", store.methods.get(order));
+    }
+
+    /** The admin looked at the first attempt; it failed and the buyer retried before the admin pressed a button. */
+    @Test void adminCannotSettleANewerAttemptThanTheOneSeen() {
+        var enabled = new PaymentService(store, new PaymentGatewayFactory(false, true, true), usersUnchecked(), events);
+        enabled.pay(BUYER, order, "BKASH", K1, null);
+        long first = seen(order);
+        enabled.fail(order, first);
+        enabled.pay(BUYER, order, "NAGAD", K2, null);
+
+        for (Runnable stale : List.<Runnable>of(() -> enabled.confirm(order, first), () -> enabled.fail(order, first))) {
+            var refused = assertThrows(ResponseStatusException.class, stale::run);
+            assertEquals(HttpStatus.CONFLICT, refused.getStatusCode());
+            assertTrue(refused.getReason().contains("changed since you opened"), refused.getReason());
+        }
+
+        assertEquals(PaymentStatus.PENDING, store.payments.get(0).status());
+        assertEquals("PLACED", store.orders.get(order).status());
+        verifyNoInteractions(events);
+        enabled.confirm(order, seen(order));
+        assertEquals(PaymentStatus.COMPLETED, store.payments.get(0).status());
+    }
+
+    @Test void cashOnDeliveryCannotBeSettledByHand() {
+        service.pay(BUYER, order, "COD", K1, null);
+
+        assertEquals(HttpStatus.CONFLICT,
+                assertThrows(ResponseStatusException.class, () -> service.confirm(order, seen(order))).getStatusCode());
+        assertEquals(HttpStatus.CONFLICT,
+                assertThrows(ResponseStatusException.class, () -> service.fail(order, seen(order))).getStatusCode());
+        assertEquals(PaymentStatus.PENDING, store.payments.get(0).status());
+    }
+
+    @Test void aRefundIsRecordedOnceAndTheGatewayIsNotAskedAgain() {
+        service.pay(BUYER, order, "MOCK", K1, null);
+
+        Refund first = service.refund(order, 5L, new BigDecimal("200.00"), "Reason", 1L);
+        Refund replay = service.refund(order, 5L, new BigDecimal("200.00"), "Another reason", 2L);
+
+        assertEquals(first, replay);
+        assertEquals(Refund.Method.GATEWAY, first.method());
+        assertEquals(PaymentStatus.COMPLETED, store.payments.get(0).status());
+        assertEquals(new BigDecimal("200.00"), store.payments.get(0).refundedAmount());
+        service.refund(order, 6L, new BigDecimal("51.00"), "Rest", 1L);
+        assertEquals(PaymentStatus.REFUNDED, store.payments.get(0).status());
+    }
+
+    @Test void aRefundNeedsACompletedPaymentAndCannotExceedWhatIsHeld() {
+        service.pay(BUYER, order, "COD", K1, null);
+        assertConflict(() -> service.refund(order, 5L, BigDecimal.ONE, "Reason", 1L), "completed payment");
+
+        UUID paid = UUID.randomUUID();
+        store.addOrder(paid, BUYER_ID, TOTAL, "PLACED");
+        service.pay(BUYER, paid, "MOCK", K2, null);
+        for (BigDecimal amount : new BigDecimal[] {new BigDecimal("251.01"), BigDecimal.ZERO, BigDecimal.ONE.negate()}) {
+            assertConflict(() -> service.refund(paid, 5L, amount, "Reason", 1L), "more than the amount");
+        }
+        assertTrue(store.refunds.isEmpty());
+    }
+
+    @Test void nothingIsRecordedWhenTheGatewayRefusesOrIsSwitchedOff() throws Exception {
+        service.pay(BUYER, order, "MOCK", K1, null);
+        var refusing = new PaymentGatewayFactory(true) {
+            @Override public Optional<PaymentGateway> enabled(String name) {
+                return Optional.of(new MockGateway() {
+                    @Override public RefundResult refund(RefundRequest request) {
+                        return RefundResult.refused();
+                    }
+                });
+            }
+        };
+        var users = users(Map.of(BUYER, BUYER_ID));
+
+        assertConflict(() -> new PaymentService(store, refusing, users, events)
+                .refund(order, 5L, BigDecimal.TEN, "Reason", 1L), "refused");
+        assertConflict(() -> new PaymentService(store, new PaymentGatewayFactory(false), users, events)
+                .refund(order, 5L, BigDecimal.TEN, "Reason", 1L), "Enable the MOCK gateway");
+
+        assertTrue(store.refunds.isEmpty());
+        assertEquals(BigDecimal.ZERO, store.payments.get(0).refundedAmount());
+    }
+
+    private static void assertConflict(Runnable action, String because) {
+        var refused = assertThrows(ResponseStatusException.class, action::run);
+        assertEquals(HttpStatus.CONFLICT, refused.getStatusCode());
+        assertTrue(refused.getReason().contains(because), refused.getReason());
+    }
+
     // ---- helpers ----
+
+    /** The version the admin order page would post for this order's payment. */
+    private long seen(UUID orderId) {
+        return store.findByOrder(orderId).orElseThrow().version();
+    }
+
+    private static UserRepository usersUnchecked() {
+        try {
+            return users(Map.of(BUYER, BUYER_ID));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     /** Wraps the real factory and records each request that reaches a gateway, so tests can count charges. */
     static final class RecordingFactory extends PaymentGatewayFactory {
@@ -189,6 +333,7 @@ class PaymentServiceTest {
         final Map<UUID, BuyerOrder> orders = new HashMap<>();
         final Map<UUID, Long> buyerOf = new HashMap<>();
         final List<PaymentRecord> payments = new ArrayList<>();
+        final Map<UUID, String> methods = new HashMap<>();
 
         void addOrder(UUID id, long buyer, BigDecimal total, String status) {
             orders.put(id, new BuyerOrder(id, total, status));
@@ -204,12 +349,71 @@ class PaymentServiceTest {
             return findBuyerOrder(buyerId, orderId);
         }
 
+        @Override public Optional<BuyerOrder> lockOrder(UUID orderId) {
+            return Optional.ofNullable(orders.get(orderId));
+        }
+
+        @Override public boolean settlePending(UUID orderId, PaymentStatus result, long version) {
+            for (int i = 0; i < payments.size(); i++) {
+                PaymentRecord p = payments.get(i);
+                if (p.orderId().equals(orderId) && p.status() == PaymentStatus.PENDING && p.version() == version) {
+                    payments.set(i, new PaymentRecord(orderId, p.gateway(), p.amount(), result, p.idempotencyKey(),
+                            p.version() + 1));
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override public void recordAttempt(UUID orderId, String gateway) {
+            methods.put(orderId, gateway);
+        }
+
         @Override public Optional<PaymentRecord> findByIdempotencyKey(String idempotencyKey) {
             return payments.stream().filter(p -> p.idempotencyKey().equals(idempotencyKey)).findFirst();
         }
 
         @Override public Optional<PaymentRecord> findByOrder(UUID orderId) {
             return payments.stream().filter(p -> p.orderId().equals(orderId)).findFirst();
+        }
+
+        final Map<UUID, Map<Long, GatewayCallback.Outcome>> callbacks = new HashMap<>();
+        final Map<UUID, Map<Long, Refund>> refunds = new HashMap<>();
+
+        @Override public void saveTransaction(UUID orderId, String transactionId) {
+            payments.replaceAll(p -> p.orderId().equals(orderId) ? new PaymentRecord(orderId, p.gateway(), p.amount(),
+                    p.status(), p.idempotencyKey(), p.version(), p.collectedAmount(), p.refundedAmount(), transactionId) : p);
+        }
+
+        @Override public Optional<GatewayCallback.Outcome> findCallback(UUID orderId, long attempt) {
+            return Optional.ofNullable(callbacks.getOrDefault(orderId, Map.of()).get(attempt));
+        }
+
+        @Override public void insertCallback(UUID orderId, GatewayCallback callback) {
+            callbacks.computeIfAbsent(orderId, k -> new HashMap<>()).put(callback.attempt(), callback.outcome());
+        }
+
+        @Override public Optional<Refund> findRefund(UUID orderId, long sellerId) {
+            return Optional.ofNullable(refunds.getOrDefault(orderId, Map.of()).get(sellerId));
+        }
+
+        @Override public void insertRefund(Refund refund) {
+            refunds.computeIfAbsent(refund.orderId(), k -> new HashMap<>()).put(refund.sellerId(), refund);
+        }
+
+        @Override public boolean addRefunded(UUID orderId, BigDecimal amount) {
+            for (int i = 0; i < payments.size(); i++) {
+                PaymentRecord p = payments.get(i);
+                if (p.orderId().equals(orderId) && p.status() == PaymentStatus.COMPLETED
+                        && amount.compareTo(p.refundable()) <= 0) {
+                    BigDecimal refunded = p.refundedAmount().add(amount);
+                    payments.set(i, new PaymentRecord(orderId, p.gateway(), p.amount(),
+                            refunded.compareTo(p.collected()) == 0 ? PaymentStatus.REFUNDED : p.status(),
+                            p.idempotencyKey(), p.version() + 1, p.collectedAmount(), refunded, p.transactionId()));
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override public void insert(PaymentRecord payment) {
@@ -223,7 +427,8 @@ class PaymentServiceTest {
             for (int i = 0; i < payments.size(); i++) {
                 PaymentRecord p = payments.get(i);
                 if (p.orderId().equals(orderId) && p.status() == PaymentStatus.FAILED) {
-                    payments.set(i, payment);
+                    payments.set(i, new PaymentRecord(orderId, payment.gateway(), payment.amount(), payment.status(),
+                            payment.idempotencyKey(), payments.get(i).version() + 1));
                     return true;
                 }
             }

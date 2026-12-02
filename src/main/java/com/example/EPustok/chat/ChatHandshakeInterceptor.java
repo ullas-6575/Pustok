@@ -12,14 +12,17 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
 /**
- * Keeps the JWT id (jti) and expiry of the handshake token in the WebSocket session attributes. The STOMP guard
- * reads them to reject frames once the token is revoked (logout) or expired. The principal itself is still set
- * from the authenticated HTTP request during the handshake.
+ * Keeps the id (jti), expiry, subject and token version of the handshake token in the WebSocket session attributes.
+ * The STOMP guard reads them to reject frames once the token is revoked (logout) or expired, or the account is
+ * disabled or has a newer token version. The principal itself is still set from the authenticated HTTP request
+ * during the handshake.
  */
 @Component
 public class ChatHandshakeInterceptor implements HandshakeInterceptor {
     public static final String JTI_ATTRIBUTE = "chat.jti";
     public static final String EXPIRES_AT_ATTRIBUTE = "chat.expiresAt";
+    public static final String EMAIL_ATTRIBUTE = "chat.email";
+    public static final String TOKEN_VERSION_ATTRIBUTE = "chat.tokenVersion";
 
     private final JwtService tokens;
 
@@ -42,8 +45,14 @@ public class ChatHandshakeInterceptor implements HandshakeInterceptor {
         }
         try {
             Jwt jwt = tokens.validate(token);
+            Integer version = JwtService.versionOf(jwt);
+            if (version == null) {
+                return false;
+            }
             attributes.put(JTI_ATTRIBUTE, jwt.getId());
             attributes.put(EXPIRES_AT_ATTRIBUTE, jwt.getExpiresAt());
+            attributes.put(EMAIL_ATTRIBUTE, jwt.getSubject());
+            attributes.put(TOKEN_VERSION_ATTRIBUTE, version);
             return true;
         } catch (JwtException ex) {
             return false;

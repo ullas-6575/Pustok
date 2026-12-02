@@ -1,25 +1,29 @@
 package com.example.EPustok.market;
 import com.example.EPustok.identity.*;
 import java.math.BigDecimal;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 @Service @Transactional public class MarketService {
-private final UserRepository users; private final SellerProfiles profiles; private final ResellListings listings; private final ExchangeOffers offers;
-public MarketService(UserRepository users,SellerProfiles profiles,ResellListings listings,ExchangeOffers offers){this.users=users;this.profiles=profiles;this.listings=listings;this.offers=offers;}
+private final UserRepository users; private final SellerProfiles profiles; private final ResellListings listings; private final ExchangeOffers offers; private final ApplicationEventPublisher events;
+public MarketService(UserRepository users,SellerProfiles profiles,ResellListings listings,ExchangeOffers offers,ApplicationEventPublisher events){this.users=users;this.profiles=profiles;this.listings=listings;this.offers=offers;this.events=events;}
 
-@PreAuthorize("hasRole('BUYER')") public void apply(String email,String shop,String phone,String address){
+@PreAuthorize("hasRole('BUYER') and !hasRole('SELLER')") public void apply(String email,String shop,String phone,String address){
 User user=users.findByEmailIgnoreCase(email).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
 SellerProfile old=profiles.findById(user.getId()).orElse(null);
 if(old!=null&&!old.getStatus().equals("REJECTED")) throw new ResponseStatusException(HttpStatus.CONFLICT,"Application already submitted");
-if(old!=null) {profiles.delete(old);profiles.flush();}
 try{
-profiles.saveAndFlush(new SellerProfile(user.getId(),shop,phone,address));
-}catch(DataIntegrityViolationException e){
-// Two submits raced past the check above; the primary key on seller_profile lets only one insert succeed.
+SellerProfile application=old;
+if(application==null) application=new SellerProfile(user.getId(),shop,phone,address);
+else application.reapply(shop,phone,address);
+profiles.saveAndFlush(application);
+}catch(DataIntegrityViolationException|OptimisticLockingFailureException e){
+// Two submits raced past the check above; the primary key and the version column let only one succeed.
 throw new ResponseStatusException(HttpStatus.CONFLICT,"Application already submitted");
 }
 }
@@ -27,8 +31,8 @@ throw new ResponseStatusException(HttpStatus.CONFLICT,"Application already submi
 SellerProfile profile=profiles.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
 if(!profile.getStatus().equals("PENDING")) throw new ResponseStatusException(HttpStatus.CONFLICT,"Application already reviewed");
 User user=users.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Applicant not found"));
-if(!user.getRole().equals("BUYER")) throw new ResponseStatusException(HttpStatus.CONFLICT,"Applicant must be a buyer");
-profile.decide(approve);if(approve)user.assignRole(Role.SELLER);
+if(!user.isBuyerOnly()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Applicant must be a buyer");
+profile.decide(approve);if(approve)user.grantRole(Role.SELLER);
 }
 
 /**
@@ -43,12 +47,18 @@ if(listings.closeAvailable(id,listing.getUserId())!=1) throw new ResponseStatusE
 if(exchange) offers.rejectAllProposed(id,ExchangeState.PROPOSED,ExchangeState.REJECTED);
 }
 
-/** Owner edits price, condition and notes of an AVAILABLE listing. Only the owner may edit, not admin. */
-public void updateResell(String email,long id,String condition,BigDecimal price,String description){
+/**
+ * Owner edits price, condition, category and notes of an AVAILABLE listing. Only the owner may edit, not admin. A
+ * resell listing must name a category when it is saved; older listings without one stay on the flat commission until
+ * their owner edits them.
+ */
+public void updateResell(String email,long id,String condition,BigDecimal price,String description,Long categoryId){
 ResellListing listing=loadResell(email,id,false);
 boolean resell="RESELL".equals(listing.getListingType());
 if(resell&&(price==null||price.signum()<=0)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"A resell listing needs a price above zero");
-if(listings.updateAvailable(id,listing.getUserId(),condition,resell?price:null,description)!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing is closed and can no longer be edited");
+if(resell&&price.compareTo(new BigDecimal(MarketLimits.MAX_PRICE))>0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"The price cannot be above "+MarketLimits.MAX_PRICE);
+if(resell&&categoryId==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,MarketLimits.CATEGORY_REQUIRED);
+if(listings.updateAvailable(id,listing.getUserId(),condition,resell?price:null,description,resell?categoryId:null)!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing is closed and can no longer be edited");
 }
 
 /** Owner removes an AVAILABLE listing that is not part of an order. Admin may remove any listing. */
@@ -71,6 +81,7 @@ ResellListing listing=listings.findByIdForUpdate(listingId).orElseThrow(()->new 
 if(!"EXCHANGE".equals(listing.getListingType())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Offers are only for exchange listings");
 if(listing.getUserId().equals(offerer.getId())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"You cannot make an offer on your own listing");
 if(!"AVAILABLE".equals(listing.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing is closed");
+if(users.findById(listing.getUserId()).filter(owner->!owner.isEnabled()).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing is no longer available");
 if(offers.existsByListingIdAndOffererIdAndStatus(listingId,offerer.getId(),ExchangeState.PROPOSED)) throw new ResponseStatusException(HttpStatus.CONFLICT,"You already have an open offer on this listing");
 try{
 return offers.saveAndFlush(new ExchangeOffer(listingId,offerer.getId(),offeredTitle,offeredAuthor));
@@ -94,6 +105,7 @@ long listingId=offer.getListingId();
 if(listings.closeAvailable(listingId,listing.getUserId())!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing has already been closed");
 if(offers.transition(offerId,ExchangeState.PROPOSED,ExchangeState.ACCEPTED)!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"This offer has already been decided");
 offers.rejectOtherProposed(listingId,offerId,ExchangeState.PROPOSED,ExchangeState.REJECTED);
+events.publishEvent(new ExchangeAcceptedEvent(offerId));
 }
 
 /** Listing owner rejects a PROPOSED offer. */
@@ -113,6 +125,19 @@ ExchangeOffer offer=findOffer(offerId);
 if(!offer.getOffererId().equals(actor.getId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only the offerer can withdraw an offer");
 requireTransition(offer.getStatus(),ExchangeState.WITHDRAWN);
 if(offers.transition(offerId,ExchangeState.PROPOSED,ExchangeState.WITHDRAWN)!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"This offer has already been decided");
+}
+
+/** The listing and offerer behind an offer's chat thread. */
+public record OfferChat(long listingId,String offererEmail){}
+
+/** Either party of an offer, the listing owner or the offerer, may open its chat in any offer or listing state. */
+@Transactional(readOnly=true) public OfferChat offerChat(String email,long offerId){
+User actor=currentUser(email);
+ExchangeOffer offer=findOffer(offerId);
+ResellListing listing=listingOf(offer);
+if(!listing.getUserId().equals(actor.getId())&&!offer.getOffererId().equals(actor.getId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only the two parties of an offer can open its chat");
+User offerer=users.findById(offer.getOffererId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"User not found"));
+return new OfferChat(offer.getListingId(),offerer.getEmail());
 }
 
 private User currentUser(String email){
@@ -135,7 +160,7 @@ private ResellListing loadResell(String email,long id,boolean adminAllowed){
 User user=users.findByEmailIgnoreCase(email).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
 ResellListing listing=listings.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
 boolean owner=listing.getUserId().equals(user.getId());
-if(!owner&&!(adminAllowed&&"ADMIN".equals(user.getRole()))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+if(!owner&&!(adminAllowed&&user.hasRole(Role.ADMIN))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
 return listing;
 }
 }

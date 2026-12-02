@@ -1,5 +1,7 @@
 package com.example.EPustok.order;
 
+import com.example.EPustok.market.CommissionPolicy;
+import org.springframework.context.ApplicationEventPublisher;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -14,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.EPustok.cart.CartService;
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
+import com.example.EPustok.payment.GatewayCallback;
 import com.example.EPustok.payment.MockGateway;
 import com.example.EPustok.payment.PaymentGateway;
 import com.example.EPustok.payment.PaymentGatewayFactory;
@@ -23,6 +26,7 @@ import com.example.EPustok.payment.PaymentResult;
 import com.example.EPustok.payment.PaymentService;
 import com.example.EPustok.payment.PaymentStatus;
 import com.example.EPustok.payment.PaymentStore;
+import com.example.EPustok.payment.Refund;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -71,8 +75,8 @@ class CheckoutControllerTest {
     /** Builds the controller over the shared fake database with the given factory. */
     private MockMvc mvcWith(RecordingFactory gateways) throws Exception {
         var users = usersWith(BUYER_ID);
-        var checkout = new CheckoutService(db.jdbc(), users);
-        var payments = new PaymentService(db.store, gateways, users);
+        var checkout = new CheckoutService(db.jdbc(), users, mock(CommissionPolicy.class), mock(ApplicationEventPublisher.class));
+        var payments = new PaymentService(db.store, gateways, users, mock(ApplicationEventPublisher.class));
         // No template engine here: redirects become real redirects, and any page view renders nothing but keeps its name.
         return MockMvcBuilders.standaloneSetup(new CheckoutController(mock(CartService.class), checkout, payments, gateways))
                 .setViewResolvers((name, locale) -> name.startsWith("redirect:")
@@ -283,8 +287,8 @@ class CheckoutControllerTest {
     static final class RecordingFactory extends PaymentGatewayFactory {
         final List<PaymentRequest> requests = new ArrayList<>();
 
-        /** MOCK enabled, so the flows above can charge the test card. */
-        RecordingFactory() { super(true); }
+        /** Every gateway enabled, so the flows above can use each of them. */
+        RecordingFactory() { super(true, true, true); }
 
         RecordingFactory(boolean mockEnabled) { super(mockEnabled); }
 
@@ -370,6 +374,7 @@ class CheckoutControllerTest {
         final Map<UUID, BuyerOrder> orders = new HashMap<>();
         final Map<UUID, Long> buyerOf = new HashMap<>();
         final List<PaymentRecord> payments = new ArrayList<>();
+        final Map<UUID, String> methods = new HashMap<>();
 
         void addOrder(UUID id, long buyer, BigDecimal total) {
             orders.put(id, new BuyerOrder(id, total, "PLACED"));
@@ -391,12 +396,71 @@ class CheckoutControllerTest {
             return findBuyerOrder(buyerId, orderId);
         }
 
+        @Override public Optional<BuyerOrder> lockOrder(UUID orderId) {
+            return Optional.ofNullable(orders.get(orderId));
+        }
+
+        @Override public boolean settlePending(UUID orderId, PaymentStatus result, long version) {
+            for (int i = 0; i < payments.size(); i++) {
+                PaymentRecord p = payments.get(i);
+                if (p.orderId().equals(orderId) && p.status() == PaymentStatus.PENDING && p.version() == version) {
+                    payments.set(i, new PaymentRecord(orderId, p.gateway(), p.amount(), result, p.idempotencyKey(),
+                            p.version() + 1));
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override public void recordAttempt(UUID orderId, String gateway) {
+            methods.put(orderId, gateway);
+        }
+
         @Override public Optional<PaymentRecord> findByIdempotencyKey(String idempotencyKey) {
             return payments.stream().filter(p -> p.idempotencyKey().equals(idempotencyKey)).findFirst();
         }
 
         @Override public Optional<PaymentRecord> findByOrder(UUID orderId) {
             return payments.stream().filter(p -> p.orderId().equals(orderId)).findFirst();
+        }
+
+        final Map<UUID, Map<Long, GatewayCallback.Outcome>> callbacks = new HashMap<>();
+        final Map<UUID, Map<Long, Refund>> refunds = new HashMap<>();
+
+        @Override public void saveTransaction(UUID orderId, String transactionId) {
+            payments.replaceAll(p -> p.orderId().equals(orderId) ? new PaymentRecord(orderId, p.gateway(), p.amount(),
+                    p.status(), p.idempotencyKey(), p.version(), p.collectedAmount(), p.refundedAmount(), transactionId) : p);
+        }
+
+        @Override public Optional<GatewayCallback.Outcome> findCallback(UUID orderId, long attempt) {
+            return Optional.ofNullable(callbacks.getOrDefault(orderId, Map.of()).get(attempt));
+        }
+
+        @Override public void insertCallback(UUID orderId, GatewayCallback callback) {
+            callbacks.computeIfAbsent(orderId, k -> new HashMap<>()).put(callback.attempt(), callback.outcome());
+        }
+
+        @Override public Optional<Refund> findRefund(UUID orderId, long sellerId) {
+            return Optional.ofNullable(refunds.getOrDefault(orderId, Map.of()).get(sellerId));
+        }
+
+        @Override public void insertRefund(Refund refund) {
+            refunds.computeIfAbsent(refund.orderId(), k -> new HashMap<>()).put(refund.sellerId(), refund);
+        }
+
+        @Override public boolean addRefunded(UUID orderId, BigDecimal amount) {
+            for (int i = 0; i < payments.size(); i++) {
+                PaymentRecord p = payments.get(i);
+                if (p.orderId().equals(orderId) && p.status() == PaymentStatus.COMPLETED
+                        && amount.compareTo(p.refundable()) <= 0) {
+                    BigDecimal refunded = p.refundedAmount().add(amount);
+                    payments.set(i, new PaymentRecord(orderId, p.gateway(), p.amount(),
+                            refunded.compareTo(p.collected()) == 0 ? PaymentStatus.REFUNDED : p.status(),
+                            p.idempotencyKey(), p.version() + 1, p.collectedAmount(), refunded, p.transactionId()));
+                    return true;
+                }
+            }
+            return false;
         }
 
         @Override public void insert(PaymentRecord payment) {

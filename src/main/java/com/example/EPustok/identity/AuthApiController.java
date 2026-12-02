@@ -26,13 +26,13 @@ public class AuthApiController {
     public Map<String,Object> login(@Valid @RequestBody AuthController.SigninForm form, HttpServletRequest request) {
         String ip = AuthRateLimiter.clientIp(request);
         String email = AuthRateLimiter.normalizeEmail(form.getEmail());
-        if (limiter.isLoginBlocked(ip, email)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, AuthController.LOGIN_THROTTLED);
+        var attempt = limiter.tryLogin(ip, email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, AuthController.LOGIN_THROTTLED));
         try {
             var result = authentication.authenticate(new UsernamePasswordAuthenticationToken(email, form.getPassword()));
-            limiter.recordLoginSuccess(email);
-            return Map.of("accessToken",tokens.rotate(request,result.getName()),"tokenType","Bearer","expiresIn",3600);
+            limiter.loginSucceeded(attempt, ip, email);
+            return Map.of("accessToken",tokens.rotate(request,result),"tokenType","Bearer","expiresIn",3600);
         } catch (org.springframework.security.core.AuthenticationException ex) {
-            limiter.recordLoginFailure(ip, email);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid email or password");
         }
     }
@@ -40,19 +40,26 @@ public class AuthApiController {
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String,Object> register(@Valid @RequestBody AuthController.SignupForm form, HttpServletRequest request) {
         String ip = AuthRateLimiter.clientIp(request);
-        if (limiter.isSignupBlocked(ip)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, AuthController.SIGNUP_THROTTLED);
+        var slot = limiter.trySignup(ip)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, AuthController.SIGNUP_THROTTLED));
         try {
             User user = registration.register(form.getName(), form.getEmail(), form.getPassword());
-            return Map.of("id",user.getId(),"email",user.getEmail(),"role",user.getRole());
+            return Map.of("id",user.getId(),"email",user.getEmail(),"roles",user.getRoles());
         } catch (RegistrationService.DuplicateEmailException ex) {
-            limiter.recordSignupFailure(ip);
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Email already registered");
         } catch (RegistrationService.InvalidPasswordException ex) {
+            limiter.release(slot);
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,ex.getMessage());
+        } catch (RuntimeException ex) {
+            limiter.release(slot);
+            throw ex;
         }
     }
     @GetMapping("/me")
     public Map<String,Object> me(Authentication auth) { return Map.of("email",auth.getName(),"authorities",auth.getAuthorities()); }
     @PostMapping("/logout")
     public void logout(HttpServletRequest request,HttpServletResponse response) { tokens.logout(request,response); }
+    /** Signs the caller out on every device, including this one. */
+    @PostMapping("/logout-all")
+    public void logoutAll(Authentication auth,HttpServletRequest request,HttpServletResponse response) { tokens.logoutEverywhere(auth.getName(),request,response); }
 }

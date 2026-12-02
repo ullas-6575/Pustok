@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Catalog | Pustok</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}">
   
   <link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/catalog.css}">
 </head>
@@ -168,6 +169,20 @@
         <div class="cart-add-form"
              th:if="${r.listingType == 'EXCHANGE' and currentUserId != null and currentUserId.equals(r.userId)}">
           <a class="btn btn-block" th:href="@{/chat}">View chat offers</a>
+        </div>
+
+        <div class="cart-add-form" sec:authorize="hasRole('ADMIN')"
+             th:if="${currentUserId == null or !currentUserId.equals(r.userId)}">
+          <form th:action="@{/resell/{id}/close(id=${r.id})}" method="post"
+                data-confirm="Close this listing?">
+            <input type="hidden" name="redirectTo" value="/catalog">
+            <button class="btn btn-secondary btn-block" type="submit" th:aria-label="${'Close listing ' + r.title}">Close listing</button>
+          </form>
+          <form th:if="${!orderedListingIds.contains(r.id)}" th:action="@{/resell/{id}/delete(id=${r.id})}" method="post"
+                data-confirm="Delete this listing? Its offers and chats are removed too. This cannot be undone.">
+            <input type="hidden" name="redirectTo" value="/catalog">
+            <button class="btn btn-danger btn-block" type="submit" th:aria-label="${'Delete listing ' + r.title}">Delete listing</button>
+          </form>
         </div>
       </article>
     </div>

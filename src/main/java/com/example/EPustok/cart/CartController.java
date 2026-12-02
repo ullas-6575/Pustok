@@ -1,6 +1,5 @@
 package com.example.EPustok.cart;
 
-import java.math.BigDecimal;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -25,16 +24,12 @@ public class CartController {
     public String view(Authentication a, Model m) {
         var items = cart.items(a.getName());
         var resellItems = cart.resellItems(a.getName());
-        BigDecimal booksTotal = items.stream()
-                .map(CartService.Line::getSubtotal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal resellTotal = resellItems.stream()
-                .map(CartService.ResellLine::price)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
         m.addAttribute("items", items);
         m.addAttribute("resellItems", resellItems);
-        m.addAttribute("totalCount", items.size() + resellItems.size());
-        m.addAttribute("total", booksTotal.add(resellTotal));
+        // Copies, not lines, so the page agrees with the count in the navigation bar.
+        m.addAttribute("totalCount",
+                items.stream().mapToInt(CartService.Line::quantity).sum() + resellItems.size());
+        m.addAttribute("total", CartService.total(items, resellItems));
         return "cart";
     }
 

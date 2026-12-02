@@ -42,7 +42,8 @@ class AuthFlowTest {
         @Bean JdbcTemplate jdbc() { return mock(JdbcTemplate.class); }
         @Bean JwtService tokens(JdbcTemplate jdbc) { return new JwtService(Base64.getEncoder().encodeToString(new byte[32]), false, jdbc); }
         @Bean RegistrationService registration(UserRepository users, PasswordEncoder encoder) { return new RegistrationService(users, encoder); }
-        @Bean AuthRateLimiter authRateLimiter() { return new AuthRateLimiter(); }
+        @Bean InMemoryRateLimitStore rateLimits() { return new InMemoryRateLimitStore(); }
+        @Bean AuthRateLimiter authRateLimiter(InMemoryRateLimitStore store) { return new AuthRateLimiter(store, AuthRateLimiterTest.SECRET); }
         @Bean AuthController authController(RegistrationService registration, AuthenticationManager manager, JwtService tokens, AuthRateLimiter limiter) { return new AuthController(registration, manager, tokens, limiter); }
         @Bean AuthApiController authApi(AuthenticationManager manager, JwtService tokens, RegistrationService registration, AuthRateLimiter limiter) { return new AuthApiController(manager, tokens, registration, limiter); }
         @Bean Probe probe() { return new Probe(); }
@@ -57,12 +58,12 @@ class AuthFlowTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired JwtService tokens;
     @Autowired PasswordEncoder passwords;
-    @Autowired AuthRateLimiter limiter;
+    @Autowired InMemoryRateLimitStore rateLimits;
     MockMvc mvc;
 
     @BeforeEach void setup() {
         reset(users, jdbc);
-        limiter.reset();
+        rateLimits.clear();
         User buyer = new User("Reader", "reader@example.com", passwords.encode(PASSWORD));
         when(users.findByEmailIgnoreCase("reader@example.com")).thenReturn(Optional.of(buyer));
         when(users.existsByEmailIgnoreCase(anyString())).thenReturn(false);
@@ -159,7 +160,7 @@ class AuthFlowTest {
     }
 
     @Test void repeatedBrowserFailuresForOneAccountAreRateLimited() throws Exception {
-        for (int i = 0; i < AuthRateLimiter.ACCOUNT_MAX_FAILURES; i++) {
+        for (int i = 0; i < AuthRateLimiter.ACCOUNT_IP_MAX_FAILURES; i++) {
             mvc.perform(post("/signin").with(csrf())
                             .param("email", "reader@example.com").param("password", "wrong-password"))
                     .andExpect(status().isOk());
@@ -171,7 +172,7 @@ class AuthFlowTest {
     }
 
     @Test void repeatedApiFailuresForOneAccountAreRateLimited() throws Exception {
-        for (int i = 0; i < AuthRateLimiter.ACCOUNT_MAX_FAILURES; i++) {
+        for (int i = 0; i < AuthRateLimiter.ACCOUNT_IP_MAX_FAILURES; i++) {
             mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
                             .content("{\"email\":\"reader@example.com\",\"password\":\"wrong-password\"}"))
                     .andExpect(status().isUnauthorized());
@@ -189,5 +190,73 @@ class AuthFlowTest {
         mvc.perform(get("/api/admin/users"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test void failuresFromOneAddressDoNotLockTheAccountElsewhere() throws Exception {
+        for (int i = 0; i < AuthRateLimiter.ACCOUNT_IP_MAX_FAILURES + 3; i++) {
+            mvc.perform(post("/signin").with(csrf()).with(from("203.0.113.7"))
+                    .param("email", "reader@example.com").param("password", "wrong-password"));
+        }
+        mvc.perform(post("/signin").with(csrf()).with(from("198.51.100.4"))
+                        .param("email", "reader@example.com").param("password", PASSWORD))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/catalog"));
+    }
+
+    @Test void successfulSignUpsAreLimitedPerAddress() throws Exception {
+        when(users.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        for (int i = 0; i < AuthRateLimiter.SIGNUP_IP_MAX; i++) {
+            mvc.perform(post("/signup").with(csrf())
+                            .param("name", "Reader").param("email", "new" + i + "@example.com").param("password", "password123"))
+                    .andExpect(status().isFound());
+        }
+        mvc.perform(post("/signup").with(csrf())
+                        .param("name", "Reader").param("email", "more@example.com").param("password", "password123"))
+                .andExpect(status().is(429));
+        mvc.perform(post("/api/auth/register").with(csrf()).contentType("application/json")
+                        .content("{\"name\":\"Reader\",\"email\":\"api@example.com\",\"password\":\"password123\"}"))
+                .andExpect(status().is(429));
+        verify(users, times(AuthRateLimiter.SIGNUP_IP_MAX)).saveAndFlush(any(User.class));
+    }
+
+    @Test void oversizedSigninInputIsRejectedBeforeAuthentication() throws Exception {
+        String longPassword = "p".repeat(73);
+        mvc.perform(post("/signin").with(csrf()).param("email", "reader@example.com").param("password", longPassword))
+                .andExpect(status().isOk()).andExpect(model().attributeHasFieldErrors("form", "password"));
+        mvc.perform(post("/signin").with(csrf()).param("email", "a".repeat(250) + "@example.com").param("password", PASSWORD))
+                .andExpect(status().isOk()).andExpect(model().attributeHasFieldErrors("form", "email"));
+        mvc.perform(post("/api/auth/login").with(csrf()).contentType("application/json")
+                        .content("{\"email\":\"reader@example.com\",\"password\":\"" + longPassword + "\"}"))
+                .andExpect(status().isBadRequest());
+        verify(users, never()).findByEmailIgnoreCase(anyString());
+    }
+
+    @Test void signOutEverywhereNeedsCsrfRaisesTheTokenVersionAndClearsTheCookie() throws Exception {
+        String token = tokens.issue("reader@example.com");
+        String id = tokens.validate(token).getId();
+        mvc.perform(post("/signout-all").cookie(new Cookie(JwtService.COOKIE, token))).andExpect(status().isForbidden());
+        mvc.perform(post("/signout-all").cookie(new Cookie(JwtService.COOKIE, token)).param("_csrf", "wrong"))
+                .andExpect(status().isForbidden());
+        verify(jdbc, never()).update(contains("token_version"), anyString());
+
+        var result = mvc.perform(post("/signout-all").with(csrf()).cookie(new Cookie(JwtService.COOKIE, token)))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/signin?signedOutEverywhere")).andReturn();
+
+        verify(jdbc).update(contains("token_version = token_version + 1"), eq("reader@example.com"));
+        verify(jdbc).update(anyString(), eq(id), any(java.sql.Timestamp.class));
+        assertTrue(String.join(";", result.getResponse().getHeaders("Set-Cookie")).contains("Max-Age=0"));
+    }
+
+    @Test void apiSignOutEverywhereNeedsALoginAndCsrfForCookies() throws Exception {
+        mvc.perform(post("/api/auth/logout-all").with(csrf())).andExpect(status().isUnauthorized());
+        String token = tokens.issue("reader@example.com");
+        mvc.perform(post("/api/auth/logout-all").cookie(new Cookie(JwtService.COOKIE, token)))
+                .andExpect(status().isForbidden());
+        verify(jdbc, never()).update(contains("token_version"), anyString());
+        mvc.perform(post("/api/auth/logout-all").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+        verify(jdbc).update(contains("token_version = token_version + 1"), eq("reader@example.com"));
+    }
+
+    private static org.springframework.test.web.servlet.request.RequestPostProcessor from(String address) {
+        return request -> { request.setRemoteAddr(address); return request; };
     }
 }

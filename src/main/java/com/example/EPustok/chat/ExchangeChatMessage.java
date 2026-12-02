@@ -24,11 +24,21 @@ public class ExchangeChatMessage {
     @Column(name = "sent_at", nullable = false, updatable = false)
     private Instant sentAt = Instant.now();
 
+    /** The photo sent with this message, or null for a text message. */
+    @Column(name = "image_id", updatable = false)
+    private Long imageId;
+
     protected ExchangeChatMessage() {}
 
     public ExchangeChatMessage(Long conversationId, Long senderId, String content) {
         this.conversationId = conversationId;
         this.senderId = senderId;
         this.content = content;
+    }
+
+    /** A message that carries a photo. The caption may be empty. */
+    public ExchangeChatMessage(Long conversationId, Long senderId, String content, Long imageId) {
+        this(conversationId, senderId, content);
+        this.imageId = imageId;
     }
 }

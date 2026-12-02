@@ -29,7 +29,7 @@ public class AdminBootstrap implements ApplicationRunner {
             throw new IllegalStateException("Set a valid ADMIN_EMAIL for bootstrap");
         var existing = users.findByEmailIgnoreCase(normalized);
         if (existing.isPresent()) {
-            if (!existing.get().getRole().equals("ADMIN"))
+            if (!existing.get().hasRole(Role.ADMIN))
                 throw new IllegalStateException("Admin bootstrap refuses to promote an existing non-admin; use a new email");
             return; // Do not reset passwords on restart.
         }
@@ -37,7 +37,7 @@ public class AdminBootstrap implements ApplicationRunner {
         if (password.isBlank() || password.length()<12 || bytes>72)
             throw new IllegalStateException("ADMIN_PASSWORD must have at least 12 characters and at most 72 UTF-8 bytes");
         User admin = new User("Administrator", normalized, passwords.encode(password));
-        admin.assignRole(Role.ADMIN);
+        admin.replaceRoles(java.util.EnumSet.of(Role.ADMIN));
         users.saveAndFlush(admin);
     }
 }

@@ -4,6 +4,7 @@ import java.security.Principal;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,25 +20,34 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 /**
- * STOMP-level authorization for the chat broker.
+ * STOMP-level authorization for the chat broker. Everything is denied unless listed here.
  *
- * Inbound (client to server): SUBSCRIBE to /topic/chat/{id} requires the user to be a participant. SEND is allowed
- * only to /app/chat/** (the controller re-checks participation). Both require a non-revoked, unexpired token.
- * Other inbound frames pass through.
+ * Inbound (client to server): only CONNECT/STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND, DISCONNECT and heartbeats. A client
+ * MESSAGE frame (which the broker would route like a server message) and every other frame is refused. SUBSCRIBE is
+ * allowed only to exactly /topic/chat/{id} for a participant, or to the user's own error queue; Ant patterns such as
+ * /topic/** never match. SEND is allowed only to exactly /app/chat/{id} (the service re-checks participation).
+ * Every frame except DISCONNECT and heartbeats requires a token that is unexpired and not revoked, for an account
+ * that is enabled and still has the token's version.
  *
- * Outbound (server to client): MESSAGE frames for /topic/chat/** are dropped once the session's token is revoked
- * or expired, so a logged-out client stops receiving live messages.
+ * Outbound (server to client): a MESSAGE frame is delivered only to a session that still passes the token and
+ * account check, and only on a chat topic it participates in or on its own error queue.
  */
 @Component
 public class ChatStompInterceptor {
-    private static final String TOPIC_CHAT_PREFIX = "/topic/chat";
-    private static final String TOPIC_CHAT_PATH = "/topic/chat/";
-    private static final String APP_CHAT_PATH = "/app/chat/";
-    private static final Pattern CANONICAL_ID = Pattern.compile("[1-9]\\d{0,17}");
+    /** Subscription destination for send errors, as the client names it. */
+    static final String ERROR_SUBSCRIPTION = "/user/queue/errors";
+    /** Destination of the same queue on the outbound channel; the session id is appended. */
+    private static final String ERROR_QUEUE_PREFIX = "/queue/errors-user";
+    private static final Pattern CHAT_TOPIC = Pattern.compile("/topic/chat/([1-9]\\d{0,17})");
+    private static final Pattern CHAT_SEND = Pattern.compile("/app/chat/[1-9]\\d{0,17}");
+    private static final String ACTIVE_SESSION_SQL =
+            "select exists(select 1 from identity_users u where lower(u.email) = lower(?) and u.enabled "
+                    + "and u.token_version = ? "
+                    + "and not exists(select 1 from identity_revoked_tokens r where r.token_id = ?))";
 
     private final ChatService chatService;
     private final JdbcTemplate jdbc;
-    /** Session id to token details, filled from every inbound frame so outbound frames can be checked. */
+    /** Session id to token details, filled from authorized inbound frames so outbound frames can be checked. */
     private final Map<String, Authorization> sessions = new ConcurrentHashMap<>();
 
     public ChatStompInterceptor(ChatService chatService, JdbcTemplate jdbc) {
@@ -74,37 +84,46 @@ public class ChatStompInterceptor {
     private Message<?> checkInbound(Message<?> message) {
         StompHeaderAccessor accessor = StompHeaderAccessor.wrap(message);
         StompCommand command = accessor.getCommand();
-        if (command == null) {
-            return message;
-        }
         String sessionId = accessor.getSessionId();
-        Authorization fromHandshake = authorizationOf(accessor.getSessionAttributes());
-        if (sessionId != null && fromHandshake != null) {
-            sessions.put(sessionId, fromHandshake);
+        if (command == null) {
+            // No STOMP command: a heartbeat, or the DISCONNECT the server creates when a socket closes.
+            SimpMessageType type = accessor.getMessageType();
+            if (type == SimpMessageType.HEARTBEAT) {
+                return message;
+            }
+            if (type == SimpMessageType.DISCONNECT) {
+                forget(sessionId);
+                return message;
+            }
+            throw deny("This frame is not allowed.");
         }
-        if (command != StompCommand.SUBSCRIBE && command != StompCommand.SEND) {
-            return message;
+        switch (command) {
+            case DISCONNECT -> {
+                forget(sessionId);
+                return message;
+            }
+            case CONNECT, STOMP, SUBSCRIBE, UNSUBSCRIBE, SEND -> {
+                // Checked below.
+            }
+            default -> throw deny("This frame is not allowed.");
         }
-        if (fromHandshake == null || !isActive(fromHandshake)) {
+
+        Authorization auth = authorizationOf(accessor.getSessionAttributes());
+        Principal user = accessor.getUser();
+        if (sessionId == null || auth == null || user == null || !auth.email().equalsIgnoreCase(user.getName())
+                || !isActive(auth)) {
             throw deny("Your chat session has ended. Sign in again.");
         }
 
         String destination = accessor.getDestination();
-        if (command == StompCommand.SEND) {
-            // Client SEND to a broker topic would be fanned out to subscribers without any check.
-            if (destination == null || !destination.startsWith(APP_CHAT_PATH)) {
-                throw deny("This destination is not allowed.");
-            }
-            return message;
+        if (command == StompCommand.SEND && (destination == null || !CHAT_SEND.matcher(destination).matches())) {
+            throw deny("This destination is not allowed.");
         }
-
-        if (destination != null && destination.startsWith(TOPIC_CHAT_PREFIX)) {
-            long conversationId = parseConversationId(destination);
-            Principal user = accessor.getUser();
-            if (user == null || !chatService.isParticipant(user.getName(), conversationId)) {
-                throw deny("You do not have access to this chat.");
-            }
+        if (command == StompCommand.SUBSCRIBE && !ERROR_SUBSCRIPTION.equals(destination)
+                && !isOwnChatTopic(auth, destination)) {
+            throw deny("You do not have access to this chat.");
         }
+        sessions.put(sessionId, auth);
         return message;
     }
 
@@ -113,46 +132,50 @@ public class ChatStompInterceptor {
         if (accessor.getMessageType() != SimpMessageType.MESSAGE) {
             return message;
         }
-        String destination = accessor.getDestination();
-        if (destination == null || !destination.startsWith(TOPIC_CHAT_PREFIX)) {
-            return message;
-        }
         String sessionId = accessor.getSessionId();
         Authorization auth = sessionId == null ? null : sessions.get(sessionId);
         if (auth == null || !isActive(auth)) {
             return null; // Returning null drops the message for this subscriber.
         }
-        return message;
+        String destination = accessor.getDestination();
+        if ((ERROR_QUEUE_PREFIX + sessionId).equals(destination) || isOwnChatTopic(auth, destination)) {
+            return message;
+        }
+        return null;
     }
 
-    private static long parseConversationId(String destination) {
-        if (!destination.startsWith(TOPIC_CHAT_PATH)) {
-            throw deny("Invalid chat destination.");
+    /** True only for exactly /topic/chat/{id} of a conversation the account takes part in. */
+    private boolean isOwnChatTopic(Authorization auth, String destination) {
+        if (destination == null) {
+            return false;
         }
-        String id = destination.substring(TOPIC_CHAT_PATH.length());
-        if (!CANONICAL_ID.matcher(id).matches()) {
-            throw deny("Invalid chat destination.");
-        }
-        return Long.parseLong(id);
+        Matcher topic = CHAT_TOPIC.matcher(destination);
+        return topic.matches() && chatService.isParticipant(auth.email(), Long.parseLong(topic.group(1)));
     }
 
     private boolean isActive(Authorization auth) {
         if (auth.expiresAt() == null || !auth.expiresAt().isAfter(Instant.now())) {
             return false;
         }
-        Long revoked = jdbc.queryForObject(
-                "select count(*) from identity_revoked_tokens where token_id = ?", Long.class, auth.jti());
-        return revoked != null && revoked == 0L;
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                ACTIVE_SESSION_SQL, Boolean.class, auth.email(), auth.tokenVersion(), auth.jti()));
+    }
+
+    private void forget(String sessionId) {
+        if (sessionId != null) {
+            sessions.remove(sessionId);
+        }
     }
 
     private static Authorization authorizationOf(Map<String, Object> attributes) {
         if (attributes == null) {
             return null;
         }
-        Object jti = attributes.get(ChatHandshakeInterceptor.JTI_ATTRIBUTE);
-        Object expiresAt = attributes.get(ChatHandshakeInterceptor.EXPIRES_AT_ATTRIBUTE);
-        if (jti instanceof String id && expiresAt instanceof Instant expiry) {
-            return new Authorization(id, expiry);
+        if (attributes.get(ChatHandshakeInterceptor.JTI_ATTRIBUTE) instanceof String id
+                && attributes.get(ChatHandshakeInterceptor.EXPIRES_AT_ATTRIBUTE) instanceof Instant expiry
+                && attributes.get(ChatHandshakeInterceptor.EMAIL_ATTRIBUTE) instanceof String email
+                && attributes.get(ChatHandshakeInterceptor.TOKEN_VERSION_ATTRIBUTE) instanceof Integer version) {
+            return new Authorization(id, expiry, email, version);
         }
         return null;
     }
@@ -161,5 +184,5 @@ public class ChatStompInterceptor {
         return new MessageDeliveryException(reason);
     }
 
-    private record Authorization(String jti, Instant expiresAt) {}
+    private record Authorization(String jti, Instant expiresAt, String email, int tokenVersion) {}
 }

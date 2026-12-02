@@ -69,13 +69,13 @@ class ResellControllerTest {
         var auth = new UsernamePasswordAuthenticationToken("buyer@example.com", "pw");
 
         var resellForm = new ResellController.ResellForm("RESELL", "Clean Code", "Robert Martin", "GOOD",
-                new BigDecimal("350.00"), null, "Hardcover");
+                new BigDecimal("350.00"), null, "Hardcover", 1L);
         String resellRedirect = controller.create(auth, resellForm,
                 new BeanPropertyBindingResult(resellForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", resellRedirect);
 
         var exchangeForm = new ResellController.ResellForm("EXCHANGE", "The Hobbit", "J.R.R. Tolkien", "LIKE_NEW",
-                null, "The Silmarillion", "Negotiate via chat");
+                null, "The Silmarillion", "Negotiate via chat", null);
         String exchangeRedirect = controller.create(auth, exchangeForm,
                 new BeanPropertyBindingResult(exchangeForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", exchangeRedirect);
@@ -88,7 +88,7 @@ class ResellControllerTest {
         Setup s = setup();
         s.mvc().perform(post("/resell").principal(BUYER)
                         .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
-                        .param("bookCondition", "GOOD").param("price", "350.00")
+                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "1")
                         .param("status", "CLOSED").param("userId", "99"))
                 .andExpect(status().is3xxRedirection());
         ArgumentCaptor<ResellListing> saved = ArgumentCaptor.forClass(ResellListing.class);
@@ -149,7 +149,7 @@ class ResellControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attributeExists("error"));
         verify(s.listings(), never()).updateAvailable(ArgumentMatchers.anyLong(), ArgumentMatchers.anyLong(),
-                any(), any(), any());
+                any(), any(), any(), any());
     }
 
     @Test

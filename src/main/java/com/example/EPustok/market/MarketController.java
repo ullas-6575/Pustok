@@ -5,6 +5,7 @@ import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -23,8 +24,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  */
 @Controller public class MarketController {
 static final int ADMIN_PAGE_SIZE = 20;
-private final SellerProfiles profiles; private final Categories categories; private final Books books; private final UserRepository users; private final MarketService service;
-public MarketController(SellerProfiles p,Categories c,Books b,UserRepository u,MarketService s){profiles=p;categories=c;books=b;users=u;service=s;}
+private final SellerProfiles profiles; private final Categories categories; private final Books books; private final UserRepository users; private final MarketService service; private final AuthRateLimiter limiter;
+public MarketController(SellerProfiles p,Categories c,Books b,UserRepository u,MarketService s,AuthRateLimiter l){profiles=p;categories=c;books=b;users=u;service=s;limiter=l;}
 private long uid(Authentication a){return users.findByEmailIgnoreCase(a.getName()).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED)).getId();}
 
 private static String failed(RedirectAttributes flash,String redirect,String reason){
@@ -48,7 +49,7 @@ return "redirect:"+back;
 }
 
 @GetMapping("/admin/applications") public String applications(@RequestParam(defaultValue="0") int page,Model m){
-Page<SellerProfile> result=profiles.findAll(PageRequest.of(Math.max(page,0),ADMIN_PAGE_SIZE,Sort.by(Sort.Direction.DESC,"id")));
+Page<SellerProfile> result=profiles.findAll(PageRequest.of(Math.min(Math.max(page,0),CatalogController.MAX_PAGE),ADMIN_PAGE_SIZE,Sort.by(Sort.Direction.DESC,"id")));
 m.addAttribute("profiles",List.copyOf(result.getContent()));
 m.addAttribute("currentPage",result.getNumber());
 m.addAttribute("totalPages",result.getTotalPages());
@@ -95,24 +96,33 @@ if(!categories.existsById(id)) throw new ResponseStatusException(HttpStatus.NOT_
 if(books.existsByCategoryId(id)) throw new ResponseStatusException(HttpStatus.CONFLICT,"Category contains books");
 categories.deleteById(id);
 flash.addFlashAttribute("message","Category deleted.");
-}catch(ResponseStatusException e){return failed(flash,back,e);}
+}catch(ResponseStatusException e){return failed(flash,back,e);
+// A book was added to the category after the check above; the foreign key refuses the delete.
+}catch(DataIntegrityViolationException e){return failed(flash,back,"Category contains books");}
 return "redirect:"+back;
 }
 
 private void approved(long id){if(!profiles.findById(id).map(p->p.getStatus().equals("APPROVED")).orElse(false))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Approved seller profile required");}
 @GetMapping("/seller/books") public String seller(Authentication a,Model m){approved(uid(a));m.addAttribute("books",books.findBySellerId(uid(a)));m.addAttribute("categories",categories.findAll());return "seller-books";}
-public record BookForm(@NotBlank @Size(max=255) String title,@NotBlank @Size(max=255) String author,@NotNull @DecimalMin("0.01") @Digits(integer=10,fraction=2) BigDecimal price,@Min(0) int stock,@NotNull Long categoryId){}
+/** version is the book version the edit form was rendered with; it is ignored for a new book. */
+public record BookForm(@NotBlank @Size(max=255) String title,@NotBlank @Size(max=255) String author,@NotNull @DecimalMin("0.01") @DecimalMax(MarketLimits.MAX_PRICE) @Digits(integer=10,fraction=2) BigDecimal price,@Min(0) @Max(MarketLimits.MAX_STOCK) int stock,@NotNull Long categoryId,Long version){}
+private static final String STALE_BOOK="This book changed since you opened the page, for example because a copy was sold. Check the current stock and save again.";
 private Book owned(long id,long seller){Book b=books.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Book not found"));if(!b.getSellerId().equals(seller))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"You can only change your own books");return b;}
 @PostMapping("/seller/books") public String save(Authentication a,@RequestParam(required=false) Long id,@Valid @ModelAttribute BookForm f,BindingResult binding,RedirectAttributes flash){
 String back="/seller/books";
-if(binding.hasErrors()) return failed(flash,back,"Check the book details: title and author are required (up to 255 characters), the price must be at least 0.01 and stock cannot be negative.");
+if(binding.hasErrors()) return failed(flash,back,"Check the book details: title and author are required (up to 255 characters), the price must be between 0.01 and "+MarketLimits.MAX_PRICE+" and stock between 0 and "+MarketLimits.MAX_STOCK+".");
 try{
 long seller=uid(a);approved(seller);
 Book b=id==null?new Book(seller):owned(id,seller);
+if(id!=null&&(f.version()==null||f.version()!=b.getVersion())) throw new ResponseStatusException(HttpStatus.CONFLICT,STALE_BOOK);
 b.update(f.title().trim(),f.author().trim(),f.price(),f.stock(),categories.findById(f.categoryId()).orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown category")));
+// Only new books are limited; editing existing ones is not.
+if(id==null&&limiter.listingLimitReached(seller)) return failed(flash,back,AuthRateLimiter.LISTING_THROTTLED);
 books.save(b);
 flash.addFlashAttribute("message",id==null?"Book added to your shelf.":"Book updated.");
-}catch(ResponseStatusException e){return failed(flash,back,e);}
+}catch(ResponseStatusException e){return failed(flash,back,e);
+}catch(OptimisticLockingFailureException e){return failed(flash,back,STALE_BOOK);
+}catch(DataIntegrityViolationException e){return failed(flash,back,"Unknown category");}
 return "redirect:"+back;
 }
 @PostMapping("/seller/books/{id}/delete") public String delete(Authentication a,@PathVariable long id,RedirectAttributes flash){
@@ -121,7 +131,8 @@ try{
 long seller=uid(a);approved(seller);
 books.delete(owned(id,seller));
 flash.addFlashAttribute("message","Book removed from your shelf.");
-}catch(ResponseStatusException e){return failed(flash,back,e);}
+}catch(ResponseStatusException e){return failed(flash,back,e);
+}catch(OptimisticLockingFailureException e){return failed(flash,back,STALE_BOOK);}
 return "redirect:"+back;
 }
 }

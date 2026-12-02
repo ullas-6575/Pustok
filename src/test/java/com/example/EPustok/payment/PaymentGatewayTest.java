@@ -3,6 +3,8 @@ package com.example.EPustok.payment;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -25,10 +27,14 @@ class PaymentGatewayTest {
     }
 
     @Test void bkashGatewayReturnsPendingWithoutNetwork() {
-        assertEquals(PaymentStatus.PENDING, new BkashGateway().charge(request(null)).status());
+        assertEquals(PaymentStatus.PENDING, new BkashGateway(signer()).charge(request(null)).status());
     }
 
     @Test void nagadGatewayReturnsPendingWithoutNetwork() {
-        assertEquals(PaymentStatus.PENDING, new NagadGateway().charge(request(null)).status());
+        assertEquals(PaymentStatus.PENDING, new NagadGateway(signer()).charge(request(null)).status());
+    }
+
+    private static CallbackSigner signer() {
+        return new CallbackSigner("", Duration.ofMinutes(15), Clock.systemUTC());
     }
 }

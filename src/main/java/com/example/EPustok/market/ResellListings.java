@@ -26,10 +26,12 @@ public interface ResellListings extends JpaRepository<ResellListing, Long>, JpaS
     int closeAvailable(@Param("id") long id, @Param("ownerId") long ownerId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update ResellListing l set l.bookCondition = :condition, l.price = :price, l.description = :description "
+    @Query("update ResellListing l set l.bookCondition = :condition, l.price = :price, l.description = :description, "
+            + "l.categoryId = :categoryId "
             + "where l.id = :id and l.userId = :ownerId and l.status = 'AVAILABLE'")
     int updateAvailable(@Param("id") long id, @Param("ownerId") long ownerId, @Param("condition") String condition,
-            @Param("price") BigDecimal price, @Param("description") String description);
+            @Param("price") BigDecimal price, @Param("description") String description,
+            @Param("categoryId") Long categoryId);
 
     /**
      * Deletes only an AVAILABLE listing. Checkout closes a listing in the same transaction that inserts its
@@ -44,4 +46,9 @@ public interface ResellListings extends JpaRepository<ResellListing, Long>, JpaS
 
     @Query(value = "select exists (select 1 from order_item oi where oi.listing_id = :id)", nativeQuery = true)
     boolean isInOrder(@Param("id") long id);
+
+    @Query(value = "select id from marketplace_resell_listings where id in (:ids) "
+            + "and exists (select 1 from order_item oi where oi.listing_id = marketplace_resell_listings.id)",
+            nativeQuery = true)
+    List<Long> findOrderedIds(@Param("ids") List<Long> ids);
 }

@@ -5,6 +5,8 @@ import com.example.EPustok.market.Book;
 import com.example.EPustok.market.Books;
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,11 +21,20 @@ public class CartService {
     private final JdbcTemplate jdbc;
     private final UserRepository users;
     private final Books books;
+    private final int maxQuantityPerLine;
 
+    /** Default quantity limit. */
     public CartService(JdbcTemplate jdbc, UserRepository users, Books books) {
+        this(jdbc, users, books, 20);
+    }
+
+    @Autowired
+    public CartService(JdbcTemplate jdbc, UserRepository users, Books books,
+                       @Value("${order.max-quantity-per-line:20}") int maxQuantityPerLine) {
         this.jdbc = jdbc;
         this.users = users;
         this.books = books;
+        this.maxQuantityPerLine = maxQuantityPerLine;
     }
 
     private long user(String email) {
@@ -33,14 +44,20 @@ public class CartService {
     }
 
     private void lock(long id) {
-        jdbc.queryForObject("SELECT id FROM identity_users WHERE id=? FOR UPDATE", Long.class, id);
+        // NO KEY UPDATE: serializes this user's cart changes without blocking foreign key checks on the row.
+        jdbc.queryForObject("SELECT id FROM identity_users WHERE id=? FOR NO KEY UPDATE", Long.class, id);
     }
 
     private Book available(long bookId, long user, int quantity) {
         if (quantity < 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity must be positive");
         }
-        Book b = books.findById(bookId)
+        if (quantity > maxQuantityPerLine) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "You can order up to " + maxQuantityPerLine + " copies of one book.");
+        }
+        // Only books of an enabled, approved seller can be found.
+        Book b = books.findVisibleById(bookId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Book no longer available"));
         if (b.getSellerId().equals(user)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You cannot buy your own book");
@@ -61,10 +78,7 @@ public class CartService {
                 "SELECT COALESCE(SUM(quantity),0)::integer FROM cart_item WHERE user_id=? AND book_id=?",
                 Integer.class, id, bookId);
         long total = (long) current + quantity;
-        if (total > Integer.MAX_VALUE) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Quantity too large");
-        }
-        available(bookId, id, (int) total);
+        available(bookId, id, (int) Math.min(total, Integer.MAX_VALUE));
         jdbc.update(
                 "INSERT INTO cart_item(user_id,book_id,quantity) VALUES (?,?,?) ON CONFLICT(user_id,book_id) DO UPDATE SET quantity=EXCLUDED.quantity",
                 id, bookId, (int) total);
@@ -89,7 +103,7 @@ public class CartService {
         long id = user(email);
         lock(id);
         var rows = jdbc.queryForList(
-                "SELECT user_id, listing_type, status, price FROM marketplace_resell_listings WHERE id=?",
+                "SELECT r.user_id, r.listing_type, r.status, r.price, u.enabled AS owner_enabled FROM marketplace_resell_listings r JOIN identity_users u ON u.id=r.user_id WHERE r.id=?",
                 listingId);
         if (rows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resell listing no longer available");
@@ -101,7 +115,7 @@ public class CartService {
         if (!"RESELL".equals(type) || row.get("price") == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only resell listings can be added to cart");
         }
-        if (!"AVAILABLE".equals(status)) {
+        if (!"AVAILABLE".equals(status) || Boolean.FALSE.equals(row.get("owner_enabled"))) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This used book is no longer available");
         }
         if (ownerId == id) {
@@ -118,20 +132,30 @@ public class CartService {
         jdbc.update("DELETE FROM resell_cart_item WHERE user_id=? AND listing_id=?", id, listingId);
     }
 
+    /** Cart books. available is false when the seller was disabled or is no longer approved. */
     @Transactional(readOnly = true)
     public List<Line> items(String email) {
         return jdbc.query(
-                "SELECT b.id,b.title,b.author,b.price,b.stock,c.quantity FROM cart_item c JOIN book b ON b.id=c.book_id WHERE c.user_id=? ORDER BY b.id",
-                (rs, row) -> new Line(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getInt(5), rs.getInt(6)),
+                "SELECT b.id,b.title,b.author,b.price,b.stock,c.quantity,(u.enabled AND p.status='APPROVED') FROM cart_item c JOIN book b ON b.id=c.book_id JOIN identity_users u ON u.id=b.seller_id JOIN seller_profile p ON p.id=b.seller_id WHERE c.user_id=? ORDER BY b.id",
+                (rs, row) -> new Line(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getInt(5), rs.getInt(6), rs.getBoolean(7)),
                 user(email));
     }
 
+    /** Cart used books. A listing of a disabled owner reports the status UNAVAILABLE. */
     @Transactional(readOnly = true)
     public List<ResellLine> resellItems(String email) {
         return jdbc.query(
-                "SELECT r.id, r.title, r.author, r.book_condition, r.price, r.status FROM resell_cart_item c JOIN marketplace_resell_listings r ON r.id=c.listing_id WHERE c.user_id=? ORDER BY r.id",
+                "SELECT r.id, r.title, r.author, r.book_condition, r.price, CASE WHEN u.enabled THEN r.status ELSE 'UNAVAILABLE' END FROM resell_cart_item c JOIN marketplace_resell_listings r ON r.id=c.listing_id JOIN identity_users u ON u.id=r.user_id WHERE c.user_id=? ORDER BY r.id",
                 (rs, row) -> new ResellLine(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getBigDecimal(5), rs.getString(6)),
                 user(email));
+    }
+
+    /** What the buyer can currently order: unavailable lines are left out. Shown on the cart and checkout pages. */
+    public static BigDecimal total(List<Line> items, List<ResellLine> resellItems) {
+        BigDecimal books = items.stream().filter(Line::available).map(Line::getSubtotal)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return resellItems.stream().filter(ResellLine::isAvailable).map(ResellLine::price)
+                .reduce(books, BigDecimal::add);
     }
 
     @Transactional(readOnly = true)
@@ -144,11 +168,20 @@ public class CartService {
         return (booksCount == null ? 0 : booksCount) + (resellCount == null ? 0 : resellCount);
     }
 
-    public record Line(long bookId, String title, String author, BigDecimal price, int stock, int quantity) {
+    public record Line(long bookId, String title, String author, BigDecimal price, int stock, int quantity, boolean available) {
+        /** An available line. */
+        public Line(long bookId, String title, String author, BigDecimal price, int stock, int quantity) {
+            this(bookId, title, author, price, stock, quantity, true);
+        }
+
         public BigDecimal getSubtotal() {
             return price.multiply(BigDecimal.valueOf(quantity));
         }
     }
 
-    public record ResellLine(long listingId, String title, String author, String bookCondition, BigDecimal price, String status) {}
+    public record ResellLine(long listingId, String title, String author, String bookCondition, BigDecimal price, String status) {
+        public boolean isAvailable() {
+            return "AVAILABLE".equals(status) && price != null;
+        }
+    }
 }

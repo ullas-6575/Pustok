@@ -54,4 +54,46 @@ class JwtServiceTest {
         assertFalse(new JwtService(java.util.Base64.getEncoder().encodeToString(new byte[32]),false,jdbc).isSecureCookie());
         assertTrue(new JwtService(java.util.Base64.getEncoder().encodeToString(new byte[32]),true,jdbc).isSecureCookie());
     }
+    @Test void secureCookiesCarryTheHostPrefixAndMeetItsConditions() {
+        var secure=new JwtService(java.util.Base64.getEncoder().encodeToString(new byte[32]),true,jdbc);
+        var response=new org.springframework.mock.web.MockHttpServletResponse();
+        secure.cookie(response,"value");
+        String header=response.getHeader("Set-Cookie");
+        assertTrue(header.startsWith("__Host-PUSTOK_TOKEN=value"), header);
+        assertTrue(header.contains("; Path=/;") && header.contains("; Secure") && header.contains("; HttpOnly"), header);
+        assertFalse(header.contains("Domain"), header);
+        var removal=new org.springframework.mock.web.MockHttpServletResponse();
+        secure.cookie(removal,"");
+        assertTrue(removal.getHeader("Set-Cookie").startsWith("__Host-PUSTOK_TOKEN=;"));
+        assertTrue(removal.getHeader("Set-Cookie").contains("Max-Age=0"));
+        assertTrue(removal.getHeader("Set-Cookie").contains("; Secure"));
+        assertEquals("__Host-PUSTOK_CSRF",new JwtCsrfTokenRepository(secure).cookieName());
+    }
+    @Test void secureModeIgnoresAnUnprefixedCookie() {
+        var secure=new JwtService(java.util.Base64.getEncoder().encodeToString(new byte[32]),true,jdbc);
+        var request=new org.springframework.mock.web.MockHttpServletRequest();
+        request.setCookies(new jakarta.servlet.http.Cookie(JwtService.COOKIE,"planted"));
+        assertNull(secure.extract(request));
+        request.setCookies(new jakarta.servlet.http.Cookie(JwtService.COOKIE,"planted"),
+                new jakarta.servlet.http.Cookie("__Host-PUSTOK_TOKEN","own"));
+        assertEquals("own",secure.extract(request));
+    }
+    @Test void localHttpKeepsPlainCookieNamesWithoutSecure() {
+        var response=new org.springframework.mock.web.MockHttpServletResponse();
+        tokens.cookie(response,"value");
+        assertTrue(response.getHeader("Set-Cookie").startsWith("PUSTOK_TOKEN=value"));
+        assertFalse(response.getHeader("Set-Cookie").contains("Secure"));
+        assertEquals("PUSTOK_CSRF",new JwtCsrfTokenRepository(tokens).cookieName());
+    }
+    @Test void tokenCarriesTheStoredVersion() {
+        when(jdbc.queryForList(anyString(),eq(Integer.class),eq("reader@example.com"))).thenReturn(java.util.List.of(3));
+        assertEquals(3,JwtService.versionOf(tokens.validate(tokens.issue("reader@example.com"))));
+    }
+    @Test void csrfValueIsStableForATokenAndDiffersBetweenSecrets() {
+        byte[] other=new byte[32]; other[0]=1;
+        var otherService=new JwtService(java.util.Base64.getEncoder().encodeToString(other),false,jdbc);
+        assertEquals(tokens.formCsrfToken("a.b.c"),tokens.formCsrfToken("a.b.c"));
+        assertNotEquals(tokens.formCsrfToken("a.b.c"),tokens.formCsrfToken("a.b.d"));
+        assertNotEquals(tokens.formCsrfToken("a.b.c"),otherService.formCsrfToken("a.b.c"));
+    }
 }

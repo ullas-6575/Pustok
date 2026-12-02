@@ -2,6 +2,7 @@ package com.example.EPustok;
 
 import com.example.EPustok.market.Books;
 import com.example.EPustok.market.Categories;
+import org.springframework.data.domain.Limit;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -19,7 +20,7 @@ public class HomeController {
 
     @GetMapping("/")
     public String home(Authentication authentication, Model model) {
-        model.addAttribute("books", books.findTop12ByOrderByIdDesc());
+        model.addAttribute("books", books.findNewestVisible(Limit.of(12)));
         model.addAttribute("categories", categories.findAll());
         String email = authentication.getName();
         model.addAttribute("email", email);

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Exchange Chat | Pustok</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}">
   
   <link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/chat.css}">
 </head>
@@ -41,7 +42,7 @@
     </div>
 
     <div class="chat-room" th:if="${activeConversation != null}"
-         th:attr="data-conv-id=${activeConversation.id},data-user-id=${currentUserId}">
+         th:attr="data-conv-id=${activeConversation.id},data-user-id=${currentUserId},data-page-size=${historyPageSize},data-image-max-bytes=${imageMaxBytes}">
       <div class="chat-room-head">
         <div>
           <span class="eyebrow" th:text="${'Exchange with ' + peerName}">Exchange</span>
@@ -55,11 +56,14 @@
           <span class="ws-status" id="wsStatus" role="status">Connecting...</span>
           <form th:if="${isListingOwner and activeListing != null and activeListing.status == 'AVAILABLE'}"
                 th:action="@{/resell/{id}/close(id=${activeListing.id})}" method="post"
-                onsubmit="return confirm('Mark this exchange as closed?');">
+                data-confirm="Mark this exchange as closed?">
             <button class="btn btn-secondary btn-sm" type="submit">Mark Exchange Closed</button>
           </form>
         </div>
       </div>
+
+      <button type="button" class="btn btn-secondary btn-sm load-earlier" id="loadEarlier"
+              th:if="${hasEarlierMessages}">Load earlier messages</button>
 
       <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Conversation messages">
         <div class="msg-row" th:each="m : ${messages}"
@@ -68,14 +72,42 @@
           <div class="msg-bubble">
             <div class="msg-meta">
               <strong th:text="${m.senderId == currentUserId ? 'You' : m.senderName}">Sender</strong>
-              <span th:text="${#temporals.format(m.sentAt, 'HH:mm')}">12:00</span>
+              <span class="msg-time" th:text="${m.sentTime}">12:00</span>
             </div>
-            <p th:text="${m.content}">Message</p>
+            <a th:if="${m.imageUrl != null}" class="msg-image-link" th:href="@{${m.imageUrl}}" target="_blank" rel="noopener">
+              <img class="msg-image" th:src="@{${m.imageUrl}}" alt="Photo shared in this chat" loading="lazy">
+            </a>
+            <p th:if="${!#strings.isEmpty(m.content)}" th:text="${m.content}">Message</p>
           </div>
         </div>
       </div>
 
-      <form class="chat-input-form" id="chatForm">
+      <p class="notice error chat-error" id="chatError" role="alert" hidden></p>
+
+      <form class="chat-image-form" id="imageForm" data-no-pending method="post" enctype="multipart/form-data"
+            th:action="@{/chat/{id}/images(id=${activeConversation.id})}">
+        <div class="image-picker">
+          <button type="button" class="btn btn-secondary btn-sm" id="attachBtn" aria-controls="imageFile">Attach image</button>
+          <span class="image-hint" id="imageHint">JPEG, PNG, WebP or GIF</span>
+          <input type="file" id="imageFile" name="file" hidden
+                 accept="image/jpeg,image/png,image/webp,image/gif">
+        </div>
+        <div class="image-compose" id="imageCompose" hidden>
+          <img class="image-preview" id="imagePreview" alt="Preview of the photo to send">
+          <div class="image-compose-body">
+            <p class="image-name" id="imageName"></p>
+            <label for="imageCaption">Caption (optional)</label>
+            <input type="text" id="imageCaption" name="caption" maxlength="1000" autocomplete="off"
+                   placeholder="What does the photo show?">
+            <div class="image-compose-actions">
+              <button type="submit" class="btn btn-sm" id="imageSend">Send photo</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="imageClear">Remove</button>
+            </div>
+          </div>
+        </div>
+      </form>
+
+      <form class="chat-input-form" id="chatForm" data-no-pending>
         <label class="sr-only" for="chatInput">Message to the other reader</label>
         <input type="text" id="chatInput" maxlength="1000" autocomplete="off"
                placeholder="Write an offer or propose a meetup / book swap..." required>
@@ -85,191 +117,6 @@
   </section>
 </main>
 
-<script th:if="${activeConversation != null}">
-  (function () {
-    const room = document.querySelector('.chat-room');
-    const convId = room.getAttribute('data-conv-id');
-    const currentUserId = Number(room.getAttribute('data-user-id'));
-    const messagesEl = document.getElementById('chatMessages');
-    const form = document.getElementById('chatForm');
-    const input = document.getElementById('chatInput');
-    const sendBtn = document.getElementById('sendBtn');
-    const statusEl = document.getElementById('wsStatus');
-
-    const INITIAL_RETRY_MS = 1000;
-    const MAX_RETRY_MS = 30000;
-    const seenIds = new Set();
-    let ws = null;
-    let buffer = '';
-    let isLive = false;
-    let hasConnected = false;
-    let retryMs = INITIAL_RETRY_MS;
-    let noticeTimer = null;
-
-    messagesEl.querySelectorAll('.msg-row[data-id]').forEach(function (row) {
-      seenIds.add(row.getAttribute('data-id'));
-    });
-    messagesEl.scrollTop = messagesEl.scrollHeight;
-
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = protocol + '//' + window.location.host + '/ws-chat';
-
-    function frame(command, headers, body) {
-      let out = command + '\n';
-      for (const [k, v] of Object.entries(headers || {})) {
-        out += k + ':' + v + '\n';
-      }
-      out += '\n' + (body || '') + '\0';
-      return out;
-    }
-
-    function headerValue(headerPart, name) {
-      const lines = headerPart.split('\n');
-      for (const line of lines) {
-        const i = line.indexOf(':');
-        if (i > 0 && line.slice(0, i) === name) return line.slice(i + 1);
-      }
-      return '';
-    }
-
-    function showNotice(text) {
-      statusEl.textContent = text;
-      statusEl.classList.remove('online');
-      clearTimeout(noticeTimer);
-      noticeTimer = setTimeout(function () {
-        if (isLive) {
-          statusEl.textContent = 'Live';
-          statusEl.classList.add('online');
-        }
-      }, 5000);
-    }
-
-    // Keeps rows sorted by message id, so live messages and re-synced history land in the right order.
-    function insertInOrder(row, id) {
-      let before = null;
-      if (id != null) {
-        for (let i = messagesEl.children.length - 1; i >= 0; i--) {
-          const existing = messagesEl.children[i];
-          if (!(Number(existing.getAttribute('data-id')) > Number(id))) break;
-          before = existing;
-        }
-      }
-      messagesEl.insertBefore(row, before);
-      if (before === null) messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
-
-    function renderMessage(msg) {
-      const key = msg.id != null ? String(msg.id) : null;
-      if (key !== null) {
-        if (seenIds.has(key)) return;
-        seenIds.add(key);
-      }
-      const isMine = Number(msg.senderId) === currentUserId;
-      const row = document.createElement('div');
-      row.className = 'msg-row ' + (isMine ? 'mine' : 'theirs');
-      if (key !== null) row.setAttribute('data-id', key);
-
-      const bubble = document.createElement('div');
-      bubble.className = 'msg-bubble';
-
-      const meta = document.createElement('div');
-      meta.className = 'msg-meta';
-      const strong = document.createElement('strong');
-      strong.textContent = isMine ? 'You' : (msg.senderName || 'Reader');
-      const time = document.createElement('span');
-      const d = msg.sentAt ? new Date(msg.sentAt) : new Date();
-      time.textContent = d.toTimeString().slice(0, 5);
-      meta.appendChild(strong);
-      meta.appendChild(time);
-
-      const p = document.createElement('p');
-      p.textContent = msg.content;
-
-      bubble.appendChild(meta);
-      bubble.appendChild(p);
-      row.appendChild(bubble);
-      insertInOrder(row, msg.id);
-    }
-
-    // Re-fetches the history after a reconnect. Rows already shown are skipped by id.
-    function loadHistory() {
-      fetch('/chat/' + encodeURIComponent(convId) + '/messages', {
-        headers: { 'Accept': 'application/json' },
-        credentials: 'same-origin'
-      }).then(function (res) {
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        return res.json();
-      }).then(function (list) {
-        list.forEach(renderMessage);
-      }).catch(function () {
-        showNotice('Could not refresh the earlier messages.');
-      });
-    }
-
-    function connect() {
-      const socket = new WebSocket(wsUrl);
-      buffer = '';
-      ws = socket;
-      socket.onopen = function () {
-        socket.send(frame('CONNECT', { 'accept-version': '1.2', 'heart-beat': '0,0' }, ''));
-      };
-      socket.onmessage = function (event) {
-        buffer += event.data;
-        let idx;
-        while ((idx = buffer.indexOf('\0')) !== -1) {
-          const raw = buffer.slice(0, idx);
-          buffer = buffer.slice(idx + 1);
-          const trimmed = raw.replace(/^\n+/, '');
-          if (!trimmed) continue;
-          const splitIdx = trimmed.indexOf('\n\n');
-          const headerPart = splitIdx >= 0 ? trimmed.slice(0, splitIdx) : trimmed;
-          const bodyPart = splitIdx >= 0 ? trimmed.slice(splitIdx + 2) : '';
-          const command = headerPart.split('\n')[0].trim();
-          if (command === 'CONNECTED') {
-            isLive = true;
-            retryMs = INITIAL_RETRY_MS;
-            statusEl.textContent = 'Live';
-            statusEl.classList.add('online');
-            sendBtn.disabled = false;
-            socket.send(frame('SUBSCRIBE', { id: 'sub-0', destination: '/topic/chat/' + convId }, ''));
-            if (hasConnected) loadHistory();
-            hasConnected = true;
-          } else if (command === 'MESSAGE' && bodyPart) {
-            try {
-              renderMessage(JSON.parse(bodyPart));
-            } catch (e) {
-              console.error(e);
-            }
-          } else if (command === 'ERROR') {
-            showNotice(headerValue(headerPart, 'message') || 'The chat server rejected that request.');
-          }
-        }
-      };
-      socket.onclose = function () {
-        isLive = false;
-        statusEl.textContent = 'Reconnecting...';
-        statusEl.classList.remove('online');
-        sendBtn.disabled = true;
-        const delay = retryMs;
-        retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
-        setTimeout(connect, delay);
-      };
-    }
-
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (!text || !isLive || !ws || ws.readyState !== WebSocket.OPEN) return;
-      ws.send(frame(
-        'SEND',
-        { destination: '/app/chat/' + convId, 'content-type': 'application/json' },
-        JSON.stringify({ content: text })
-      ));
-      input.value = '';
-    });
-
-    connect();
-  })();
-</script>
+<script th:if="${activeConversation != null}" th:src="@{/js/chat.js}" defer></script>
 </body>
 </html>

@@ -1,17 +1,18 @@
 package com.example.EPustok.payment;
 
-/**
- * Sandbox-shaped stub for bKash. It makes no network call and reads no credentials, so the result is
- * always PENDING until a real sandbox integration replaces it.
- */
-public class BkashGateway implements PaymentGateway {
+/** SIMULATED bKash: no network call, no credentials, no money. See SimulatedGateway. */
+public class BkashGateway extends SimulatedGateway {
+    BkashGateway(CallbackSigner signer) {
+        super(signer);
+    }
+
     @Override
     public String name() {
         return "BKASH";
     }
 
     @Override
-    public PaymentResult charge(PaymentRequest request) {
-        return new PaymentResult(PaymentStatus.PENDING);
+    public String displayName() {
+        return "bKash";
     }
 }
