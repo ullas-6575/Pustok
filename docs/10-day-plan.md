@@ -1,3 +1,6 @@
+> **Historical.** Written on 2026-11-22 as a plan. Much of what it lists as missing has since been built;
+> see [context.md](../context.md) and [roadmap.md](roadmap.md) for the current state.
+
 # Pustok: 10-day plan to final delivery
 
 Written 2026-11-22 against the code at commit `8bfb55f` plus uncommitted work in the tree.

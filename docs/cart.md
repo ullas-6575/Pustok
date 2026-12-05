@@ -1,9 +1,16 @@
 # Shopping cart
 
-Branch: feature/shopping-cart.
+Accounts with BUYER or SELLER open `/buyer/cart`. Books are added from the home page, the catalog or a book's page;
+used books that are for sale are added from the catalog.
 
-BUYER and SELLER accounts can open /buyer/cart. Homepage Add to cart adds one copy; adding again increases quantity. Cart supports quantity updates, removal, subtotals and a BDT total using current database prices.
+- New books: adding again raises the quantity. At most `order.max-quantity-per-line` (default 20) copies of one book,
+  never more than the stock, and only books of an enabled, approved seller.
+- Used books: one copy, only an available resale listing of an enabled account.
+- Own books and listings are refused.
+- All writes are POSTs with CSRF protection, scoped to the signed-in user. A user's cart changes are serialized by a row
+  lock.
+- The total uses current database prices and leaves out lines that are no longer available. Such lines are shown with a
+  warning and have to be removed before checkout.
+- The cart does not reserve or reduce stock; checkout does.
 
-All writes use POST and CSRF protection. User identity comes from authentication. Cart mutations are scoped to that user. Positive quantities, available stock and seller ownership are checked. Concurrent additions for one user serialize through a database row lock. Stock is not reserved or decremented by the cart. Deleted books disappear through a cascading foreign key. Checkout and order creation remain future work.
-
-V4 creates cart_item with a user/book composite primary key.
+Tables: `cart_item` (V4) and `resell_cart_item` (V8). Next step: [checkout.md](checkout.md).

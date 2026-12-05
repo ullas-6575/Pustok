@@ -79,7 +79,7 @@ class ResellControllerTest {
         var auth = new UsernamePasswordAuthenticationToken("buyer@example.com", "pw");
 
         var resellForm = new ResellController.ResellForm("RESELL", "Clean Code", "Robert Martin", "GOOD",
-                new BigDecimal("350.00"), null, "Hardcover", 1L);
+                new BigDecimal("350.00"), null, "Hardcover", 3L);
         String resellRedirect = controller.create(auth, resellForm,
                 new BeanPropertyBindingResult(resellForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", resellRedirect);
@@ -98,7 +98,7 @@ class ResellControllerTest {
         Setup s = setup();
         s.mvc().perform(post("/resell").principal(BUYER)
                         .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
-                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "1")
+                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "3")
                         .param("status", "CLOSED").param("userId", "99"))
                 .andExpect(status().is3xxRedirection());
         ArgumentCaptor<ResellListing> saved = ArgumentCaptor.forClass(ResellListing.class);

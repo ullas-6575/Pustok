@@ -1,36 +1,62 @@
-﻿# Database guide
+# Database guide
 
-Supabase is the PostgreSQL provider. The application connects using JDBC through the session pooler on port 5432. Supabase API keys are not used for this connection.
+PostgreSQL, accessed with JDBC. The hosted development database is Supabase (session pooler, port 5432); Docker
+compose and the tests use their own throwaway PostgreSQL 16. Supabase API keys and Supabase Authentication are not used.
 
 | Variable | Meaning |
 | --- | --- |
-| DB_URL | JDBC connection URL including sslmode=require |
-| DB_USERNAME | Pooler username, usually postgres.PROJECT_REF |
+| DB_URL | JDBC connection URL (add sslmode=require for Supabase) |
+| DB_USERNAME | Database user |
 | DB_PASSWORD | Database password |
 | PORT | Application HTTP port, default 8081 |
 
-## Existing table
+## Tables
 
-public.identity_users contains id, name, email (unique), password_hash, role and created_at. Role is currently a single BUYER/SELLER/ADMIN string. Other tables in the original plan are not implemented.
+Relationships and columns: [er-diagram.md](er-diagram.md).
 
-View users in Table Editor → public → identity_users, not Authentication → Users.
-
-Read-only SQL:
-
-```sql
-SELECT id, name, email, role, created_at
-FROM public.identity_users
-ORDER BY id;
-```
+| Area | Tables |
+| --- | --- |
+| identity | identity_users, identity_roles, identity_user_roles, identity_revoked_tokens, identity_rate_limits |
+| market | seller_profile, category, book, marketplace_resell_listings, marketplace_exchange_offers |
+| cart | cart_item, resell_cart_item |
+| order | purchase_order, order_item, seller_shipment |
+| payment | payment_payments, payment_refunds, payment_gateway_callbacks |
+| chat | exchange_conversation, exchange_chat_message |
+| notification | notification_notifications |
 
 ## Migrations
 
-Files: src/main/resources/db/migration. V1 creates identity_users. Add V2, V3 etc. for new changes. Do not modify applied migrations or delete history to hide checksum errors. Hibernate ddl-auto=validate checks mapping compatibility.
+Files are in `src/main/resources/db/migration`, currently V1 to V23.
 
-The existing non-empty Supabase schema was baselined at version 0, then V1 was applied. Current application.properties enables automatic baselining. Before new environments or release, make bootstrap explicit and inspect the target schema first.
+Add a new file for every change. Never edit an applied migration or delete history to hide a checksum error.
+`ddl-auto=validate` checks the entity mappings. Automatic baselining is off
+(`spring.flyway.baseline-on-migrate=false`), so a non-empty schema without Flyway history fails at startup.
 
-Use isolated databases for tests. Review Data API exposure and table grants for identity data before public deployment.
+Demo rows are not a migration. They are written only under the `demo` profile into a local database; see
+[demo-data.md](demo-data.md).
 
-## Planned relationships
+## Times
 
-User → seller profile; seller → books; category → books; buyer → cart/orders; cart/order → items; order → payment; users → resale/exchange/notifications. Define constraints and lifecycle rules before writing each migration.
+Instants are stored in UTC. Most columns are `TIMESTAMPTZ`. `exchange_chat_message.sent_at`,
+`exchange_conversation.created_at`, `marketplace_resell_listings.created_at` and `marketplace_exchange_offers.created_at`
+are `TIMESTAMP` without a zone; the application writes and reads them as UTC (checked for several JVM zones). Their
+database default (`CURRENT_TIMESTAMP`) would use the connection's zone, so give an explicit UTC value in manual SQL.
+Pages convert to `APP_TIMEZONE`.
+
+## Upgrading a V14 database
+
+V15 to V23 all run automatically on the next start against any configured database, including a start from source with
+`.env`. **Back it up first** if it holds data you care about: some of them change or delete rows, and V21 cannot be
+undone. This repository does not record which version any hosted database is at.
+
+| Migration | Effect on existing data |
+| --- | --- |
+| V15 | `purchase_order.payment_method` accepts COD, MOCK, BKASH and NAGAD and is set from the order's payment. Orders without a payment that are past PLACED, or older than V12, get a cash on delivery payment (key `backfill-<order id>`): COMPLETED if delivered, FAILED if cancelled, otherwise PENDING. Pending cash payments of delivered orders become COMPLETED; pending payments of cancelled orders become FAILED |
+| V16 | Adds `book.version`. Used-book sale listings without a positive price are removed from carts and closed, and a constraint forbids new ones. Pre-V10 used-book order lines are linked to their listing where only one can match |
+| V17 | Adds `identity_users.token_version` with a trigger that raises it on a role change or disable, and a chat history index. Tokens issued before the upgrade carry no version, so everyone signs in again |
+| V18 | Adds the notification table. Earlier events produce no notifications |
+| V19 | Adds the resale listing category and the commission columns on order items; older rows keep NULL |
+| V20 | Adds `purchase_order.payment_window_started_at`. Existing orders get the time of the migration, so unpaid online orders are expired no sooner than `ORDER_UNPAID_EXPIRY` after the upgrade |
+| V21 | **One way.** Adds `identity_roles` and `identity_user_roles`, copies every account's role (a seller also gets BUYER) and drops `identity_users.role`. Earlier application versions cannot run against the result; going back means restoring the backup. Role changes raise the token version from now on |
+| V22 | Adds the sign-in, sign-up and listing counter table, empty |
+| V23 | Adds failed delivery and return states and columns, refund and gateway-callback tables, collected and refunded amounts on payments, new notification types, and `order_item.commission_reversed_at`, which is set on commission lines of shipments that were already cancelled |

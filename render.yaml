@@ -1,0 +1,64 @@
+# Render Blueprint: one Docker web service and one PostgreSQL database.
+# Deploys are triggered by the "deploy" job in .github/workflows/ci.yml, not by Render.
+#
+# After the blueprint is created, in the Render dashboard:
+#   1. Set every "sync: false" value below (Render prompts for them on first creation).
+#   2. DB_URL MUST be in JDBC form, without user or password in it:
+#        jdbc:postgresql://<internal-hostname>:5432/pustok
+#      Render's own connection string (postgresql://user:password@host/db) will NOT work.
+#   3. Copy the web service's Deploy Hook URL into the GitHub secret RENDER_DEPLOY_HOOK_URL.
+# Free-plan databases expire after a limited period; check the current Render terms before the demo.
+
+databases:
+  - name: pustok-db
+    plan: free
+    databaseName: pustok
+    user: pustok
+    postgresMajorVersion: "16"
+    # No external access: only services in this Render account and region can connect.
+    ipAllowList: []
+
+services:
+  - type: web
+    name: pustok
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    # Public. Returns 200 only while the application and its database are up.
+    healthCheckPath: /actuator/health
+    # Never set SPRING_PROFILES_ACTIVE to "demo" here: demo data is for local databases only.
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        fromDatabase:
+          name: pustok-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: pustok-db
+          property: password
+      # Base64 of at least 32 random bytes, for example: openssl rand -base64 32
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_COOKIE_SECURE
+        value: "true"
+      # The live origin, for example https://pustok.onrender.com (needed for chat WebSockets).
+      - key: APP_WEBSOCKET_ALLOWED_ORIGINS
+        sync: false
+      # Read the client address and HTTPS scheme from the proxy's forwarded headers.
+      - key: SERVER_FORWARD_HEADERS_STRATEGY
+        value: native
+      # The zone pages show times in. Stored times stay in UTC.
+      - key: APP_TIMEZONE
+        value: Asia/Dhaka
+      # One-time admin: set to true with the two values below, deploy once, then set back to false.
+      - key: ADMIN_BOOTSTRAP_ENABLED
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

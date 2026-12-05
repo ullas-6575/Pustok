@@ -17,6 +17,11 @@ Set IntelliJ's working directory to the project root. Copy .env.example only whe
 - Add new Flyway migrations instead of editing applied files.
 - Enforce both roles and resource ownership.
 - Do not return entities containing password hashes to views or APIs.
+- Templates: no inline `<script>`, `<style>`, `style=` or event handler attributes (the Content-Security-Policy blocks
+  them silently). Put code in `static/js`, styles in `static/css`, and use `data-confirm="Question?"` on a form or button
+  to ask before it is submitted. `TemplatePolicyTest` checks this.
+- Show a stored time with `${@displayTime.dateTime(x)}` or `time(x)` in templates, never `#temporals` or the JVM's zone.
+- Run `./mvnw -B verify` before a pull request; the integration tests need Docker.
 
 ## Feature completion
 

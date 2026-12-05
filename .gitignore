@@ -33,3 +33,6 @@ build/
 ### VS Code ###
 .vscode/
 .env
+
+# macOS Finder metadata
+.DS_Store
