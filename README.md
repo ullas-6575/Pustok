@@ -1,51 +1,193 @@
 # Pustok
 
-Book marketplace built with Spring Boot, Thymeleaf and Supabase PostgreSQL.
+A university book marketplace: new books from approved sellers, used-book resale, book exchange, checkout with
+payments, and notifications. Built with Spring Boot 4.1.2 (Java 17), Spring Security, JPA, Flyway, Thymeleaf and
+PostgreSQL.
 
-## Current status
+**No real money moves anywhere in this project.** Cash on delivery is only recorded; the test card, bKash and Nagad are
+local simulations.
 
-Browser signup, signin, JWT logout and a demo home page are implemented. Seller applications, admin approval, category CRUD and seller-owned book CRUD are implemented. Homepage books load from PostgreSQL. Shopping, payments, resale and exchange remain planned.
+## Roles
+
+| Role | Can do |
+| --- | --- |
+| BUYER | Browse, cart, order, pay, cancel unpaid orders, sell or exchange used books, apply to be a seller |
+| SELLER | Manage own books and their shipments |
+| ADMIN | Accounts, seller applications, categories, all orders, delivery, payment confirmation, refunds |
+
+Roles are many-to-many (`identity_roles`, `identity_user_roles`). Public signup creates BUYER; an approved seller holds
+BUYER and SELLER; no page or API grants ADMIN, which comes from the one-time bootstrap
+([docs/admin-access.md](docs/admin-access.md)).
+
+## Features
+
+- JWT login (HttpOnly cookie or Bearer token), logout and sign-out on all devices, rate limits stored in PostgreSQL,
+  CSRF protection, and a Content-Security-Policy without inline scripts or styles.
+- Catalog with search and paging, seller approval, category and book management, a limit on new listings.
+- Cart and idempotent checkout with server-side totals and concurrency-safe stock.
+- Payments: cash on delivery, plus optional simulated gateways (test card, bKash, Nagad). Admin refunds are recorded;
+  no real money is paid back by the application.
+- Order and shipment state machine: cancellation, failed delivery and return, expiry of unpaid online orders.
+- Resell listings with a commission on each sale, exchange offers, and chat between the two parties.
+- Notifications for orders, payments, delivery problems, refunds and accepted offers (in-app; the email sender is a
+  logging stub).
+- Times on pages are shown in a configurable zone (default Asia/Dhaka) with its UTC offset; storage is UTC.
+
+## Architecture
+
+A modular monolith: `identity`, `market`, `cart`, `order`, `payment`, `chat`, `notification`, plus the small shared
+`time` package. The module diagram, boundary rules and their documented exceptions are in
+[architecture.md](architecture.md).
+
+## ER diagram
+
+21 application tables. See [docs/er-diagram.md](docs/er-diagram.md).
+
+## API and routes
+
+Most features are server-rendered pages. The main JSON endpoints:
+
+| Method | Path | Access |
+| --- | --- | --- |
+| POST | /api/auth/register, /api/auth/login | Public |
+| GET | /api/auth/me | Signed in |
+| POST | /api/auth/logout, /api/auth/logout-all | Signed in |
+| GET | /api/notifications | Signed in, own only |
+| POST | /api/notifications/{id}/read, /api/notifications/read-all | Signed in, own only |
+| GET | /api/admin/users | ADMIN |
+| PUT | /api/admin/users/{id}/roles | ADMIN |
+| POST | /api/admin/users/{id}/signout | ADMIN |
+| PATCH | /api/admin/users/{id}/enabled | ADMIN |
+
+Every route with its role: [docs/routes.md](docs/routes.md). OpenAPI for `/api/**` is at `/swagger-ui.html` and
+`/v3/api-docs` after signing in. In Swagger UI the logo in the top bar is drawn without its colours, because the
+Content-Security-Policy blocks the one inline style Swagger UI adds for it.
+
+To try a write in Swagger UI, choose **Authorize** and paste an access token; a Bearer call needs no CSRF token. One
+way to get a token (local demo account shown):
+
+```bash
+jar=$(mktemp)
+csrf=$(curl -s -c "$jar" http://localhost:8081/api/auth/csrf | sed -E 's/.*"token":"([^"]+)".*/\1/')
+curl -s -b "$jar" -H "X-XSRF-TOKEN: $csrf" -H 'Content-Type: application/json' \
+  -d '{"email":"admin@demo.pustok.local","password":"PustokDemo-2026"}' http://localhost:8081/api/auth/login
+```
+
+## Design patterns
+
+| Pattern | Main files (under `src/main/java/com/example/EPustok/`) |
+| --- | --- |
+| Strategy | `payment/PaymentGateway.java`, `market/CommissionStrategy.java` |
+| Factory | `payment/PaymentGatewayFactory.java` |
+| State | `order/OrderState.java`, `market/ExchangeState.java` |
+| Observer | `notification/NotificationEventListener.java` and the `*Event` records |
+| Template Method | `notification/AbstractNotificationSender.java` |
+| Builder | `notification/NotificationMessage.java`, `notification/NotificationView.java` |
+| Repository | `market/Books.java`, `identity/UserRepository.java`, `notification/NotificationStore.java` |
+
+The full table, with implementations, is in [architecture.md](architecture.md#design-patterns).
+
+## Run with Docker (local demo)
+
+```bash
+docker compose --env-file .env.docker.example up --build -d
+# open http://localhost:8081
+docker compose --env-file .env.docker.example stop      # stop and keep the demo database
+docker compose --env-file .env.docker.example down -v   # stop and delete the demo database
+```
+
+Always pass `--env-file`; without it Compose would auto-load `.env`. The values in the example file are for local use
+only. See the comments in `docker-compose.yml`. A demo stack that is already running keeps its old image until it is
+started again with `--build`; its database is then migrated.
+
+The stack runs the `demo` profile, which seeds accounts, books, orders and chats into its own local database and turns
+on the simulated payment gateways. Sign in as `admin@demo.pustok.local`, `seller1@demo.pustok.local` or
+`buyer1@demo.pustok.local`; the password and every account are in [docs/demo-data.md](docs/demo-data.md).
+
+## Run from source
+
+1. Install a JDK (17 or newer; `pom.xml` targets 17).
+2. Copy `.env.example` to `.env` only if `.env` does not exist, then set the database and JWT values.
+3. Check which database `.env` points to. Starting the application migrates it
+   ([docs/deployment.md](docs/deployment.md#before-any-start-against-an-existing-database)): back it up first.
+4. Run `./mvnw spring-boot:run` (Windows: `.\mvnw.cmd spring-boot:run`) from the project root.
+5. Open http://localhost:8081. `PORT` overrides 8081.
+
+Optional settings:
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `APP_TIMEZONE` | Zone pages show times in, for example `Asia/Dhaka` or `UTC` | `Asia/Dhaka` |
+| `PAYMENT_MOCK_ENABLED`, `PAYMENT_BKASH_ENABLED`, `PAYMENT_NAGAD_ENABLED` | Simulated gateways; never where money is real | off |
+| `PAYMENT_SANDBOX_SIGNING_SECRET` | Signing key of the simulated bKash and Nagad pages | random per start |
+| `ORDER_UNPAID_EXPIRY` | When unpaid online orders are cancelled | 24 hours |
+| `COMMISSION_FLAT_RATE_PERCENT`, `COMMISSION_CATEGORY_RATES` | Resale commission | 5, none |
+| `SPRINGDOC_ENABLED` | API documentation | on |
 
 ## Tests
 
-- `./mvnw -B test` runs the unit tests (`*Test`). They need no database.
-- Integration tests (`*IT`) run through failsafe in `./mvnw -B verify`. They need a real database, which Day 2 adds, so they are not run yet.
+```bash
+./mvnw -B test          # unit tests (*Test), no database
+./mvnw -B clean verify  # unit and integration tests (*IT) plus coverage; Docker must be running
+```
 
-## Run locally
+Integration tests start a throwaway PostgreSQL 16 with Testcontainers. Measured counts and coverage are in
+[docs/testing.md](docs/testing.md).
 
-1. Install a compatible JDK. pom.xml targets Java 17; this workspace has run with Java 25.
-2. Copy `.env.example` to `.env` only if `.env` does not already exist. Set database credentials.
-3. Run `EPustokApplication` in IntelliJ with the project root as working directory, or run `./mvnw spring-boot:run` (Windows: `.\mvnw.cmd spring-boot:run`).
-4. Wait for `Started EPustokApplication` and `Tomcat started on port 8081`.
+## CI/CD
 
-- Signup: http://localhost:8081/signup
-- Signin: http://localhost:8081/signin
-- Home after login: http://localhost:8081/
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main` and `develop`:
 
-PORT overrides 8081. Run one instance per port. See troubleshooting if the Maven wrapper fails.
+- `test`: `mvn verify` on JDK 17, uploads the JaCoCo report.
+- `docker`: builds the image.
+- `deploy`: only on a push to `main`, after both pass; calls the Render deploy hook if the
+  `RENDER_DEPLOY_HOOK_URL` secret exists, otherwise skips.
 
-Users are saved in Supabase **Table Editor → public.identity_users**. Supabase Authentication → Users is separate and is not used.
+Intended branch flow: feature branches into `develop`, then `develop` into `main`, by reviewed pull requests.
+Branch protection is a GitHub setting and is not part of this repository.
 
-## Project documentation
+## Monitoring
+
+`/actuator/health` is public and is the health check of the Docker image and of `render.yaml`.
+
+**The bundled Prometheus and Grafana receive no application data.** By the owner's decision `/actuator/prometheus` is
+readable by ADMIN accounts only, and Prometheus has no credentials, so its scrapes fail and the Grafana dashboard
+stays empty. `docker compose --env-file .env.docker.example --profile monitoring up --build` still starts Prometheus
+(http://localhost:9090) and Grafana (http://localhost:3000), as configuration only. The endpoint is exposed in the
+compose demo; elsewhere it exists only if `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE` lists it.
+
+## Live URL
+
+Not recorded. `render.yaml` describes the Render deployment; add the URL here once it is live.
+
+## Team contributions
+
+> **BLANK: to be written by the team.** Fill this in from the merged pull requests before submission. Nothing below has
+> been filled in.
+
+| Member | GitHub account | Contributions | Pull requests |
+| --- | --- | --- | --- |
+| _(to be filled in)_ | | | |
+| _(to be filled in)_ | | | |
+| _(to be filled in)_ | | | |
+
+## Documentation
 
 | File | Purpose |
 | --- | --- |
-| [context.md](context.md) | Implementation status, decisions and known gaps |
-| [architecture.md](architecture.md) | Current system and target modules |
-| [Roadmap](docs/roadmap.md) | Work sequence through final delivery |
-| [Development](docs/development.md) | Setup and team conventions |
-| [Database](docs/database.md) | Configuration, tables and migrations |
-| [Routes](docs/routes.md) | Current browser routes |
-| [Testing](docs/testing.md) | Validation and delivery requirements |
-| [Troubleshooting](docs/troubleshooting.md) | Startup and login problems |
-| [Deployment](docs/deployment.md) | Release preparation |
-| [Original plan](Pustok-Final-Implementation-Plan.md) | Original team and rubric proposal |
+| [architecture.md](architecture.md) | Modules, rules, patterns, decisions |
+| [context.md](context.md) | Current status and known gaps |
+| [docs/routes.md](docs/routes.md) | Routes and roles |
+| [docs/er-diagram.md](docs/er-diagram.md) | ER diagram |
+| [docs/database.md](docs/database.md) | Configuration, tables, migrations |
+| [docs/testing.md](docs/testing.md) | Test commands, counts, coverage |
+| [docs/demo-data.md](docs/demo-data.md) | Demo accounts and seeded data |
+| [docs/authentication.md](docs/authentication.md), [docs/admin-access.md](docs/admin-access.md) | Login, roles, first admin |
+| [docs/seller-catalog.md](docs/seller-catalog.md), [docs/cart.md](docs/cart.md), [docs/checkout.md](docs/checkout.md) | Selling, cart, checkout and payment |
+| [docs/order-tracking.md](docs/order-tracking.md), [docs/seller-orders.md](docs/seller-orders.md) | Order states, delivery, returns, refunds |
+| [docs/deployment.md](docs/deployment.md) | Release steps and upgrade warnings |
+| [docs/development.md](docs/development.md), [docs/troubleshooting.md](docs/troubleshooting.md) | Working on the code |
+| [docs/roadmap.md](docs/roadmap.md) | Remaining work |
+| [Original plan](Pustok-Final-Implementation-Plan.md), [10-day plan](docs/10-day-plan.md) | Historical proposals |
 
-Current stack: Spring Boot 4.1.2, Java target 17, Spring Security, JPA, Thymeleaf, Flyway and PostgreSQL. The original plan's Boot 3 / Java 21 / JWT design is not the current implementation. Docker, CI/CD and business modules are not implemented. Test coverage has not been established.
-
-Never commit `.env` or real credentials. Commit and push manually using the agreed team workflow.
-
-
-JWT implementation and API usage: [Authentication guide](docs/authentication.md).
-
-Roles and controlled admin bootstrap are implemented. See [Admin access guide](docs/admin-access.md). Seller applications/approval remain planned.
+Never commit `.env` or real credentials.

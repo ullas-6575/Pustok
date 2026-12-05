@@ -284,19 +284,20 @@ Name the test job `test` so branch protection can require it.
 
 | Item | How this plan covers it | Done |
 |---|---|---|
-| No design patterns | Strategy, Factory, State, Observer, Template Method, Builder | [ ] |
-| No RBAC | ADMIN, SELLER, BUYER with URL rules and `@PreAuthorize`, tested for 401 and 403 | [ ] |
-| Direct push to main | Branch protection, PR plus 1 approval, apply to admins | [ ] |
-| No Docker | Dockerfile and compose, works with `docker compose up --build` | [ ] |
-| Tests missing | 31 unit and 13 integration, run in CI | [ ] |
-| Not deployed | Render, deploy from `main` through Actions, live URL in README | [ ] |
-| Bonus | Actuator, Prometheus, Grafana dashboard | [ ] |
+| No design patterns | Strategy, Factory, State, Observer, Template Method, Builder | [x] File paths in architecture.md |
+| No RBAC | ADMIN, SELLER, BUYER with URL rules and `@PreAuthorize`, tested for 401 and 403 | [x] RouteAccessIT, RubricFlowIT |
+| Direct push to main | Branch protection, PR plus 1 approval, apply to admins | [ ] GitHub setting; not verifiable from the repository |
+| No Docker | Dockerfile and compose, works with `docker compose up --build` | [x] Image builds and compose runs locally (2026-11-27); run command in README |
+| Tests missing | 31 unit and 13 integration, run in CI | [x] docs/testing.md; CI run of the latest changes pending push |
+| Not deployed | Render, deploy from `main` through Actions, live URL in README | [ ] Workflow and render.yaml exist; no live URL recorded |
+| Bonus | Actuator, Prometheus, Grafana dashboard | [ ] Configured, but the endpoint is ADMIN only by the owner's decision, so Prometheus and Grafana get no data |
 
 ## 10. Demo script (10 minutes)
 1. Show the repo: branches, protection settings, merged PRs with approvals.
 2. Show a PR with a failing then passing CI run (make one intentionally on a throwaway branch earlier and keep the history).
 3. Merge `develop` to `main`, show the deploy job succeeding.
-4. Open the live URL: register as ADMIN, SELLER, BUYER, show a 403 for a wrong role.
+4. Open the live URL: sign in as the bootstrapped ADMIN, a SELLER and a registered BUYER, show a 403 for a wrong role. (Registration creates BUYER only.)
 5. Run the flow: seller lists a book, buyer orders and pays, stock drops, notification appears.
-6. Show `/actuator/prometheus`, then the Grafana dashboard.
+6. Show `/actuator/prometheus` as an admin. (As built, the Grafana dashboard has no data: Prometheus has no
+   credentials for the ADMIN-only endpoint. Do not present it as working.)
 7. Show the test report and the README.
