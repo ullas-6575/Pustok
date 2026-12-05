@@ -28,7 +28,8 @@ public interface ResellListings extends JpaRepository<ResellListing, Long>, JpaS
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update ResellListing l set l.bookCondition = :condition, l.price = :price, l.description = :description, "
-            + "l.categoryId = :categoryId where l.id = :id and l.userId = :ownerId and l.status = 'AVAILABLE'")
+            + "l.categoryId = :categoryId "
+            + "where l.id = :id and l.userId = :ownerId and l.status = 'AVAILABLE'")
     int updateAvailable(@Param("id") long id, @Param("ownerId") long ownerId, @Param("condition") String condition,
             @Param("price") BigDecimal price, @Param("description") String description,
             @Param("categoryId") Long categoryId);
@@ -47,7 +48,8 @@ public interface ResellListings extends JpaRepository<ResellListing, Long>, JpaS
     @Query(value = "select exists (select 1 from order_item oi where oi.listing_id = :id)", nativeQuery = true)
     boolean isInOrder(@Param("id") long id);
 
-    /** Which of these listings belong to an order. ids must not be empty. */
-    @Query(value = "select distinct oi.listing_id from order_item oi where oi.listing_id in (:ids)", nativeQuery = true)
-    List<Long> findOrderedIds(@Param("ids") Collection<Long> ids);
+    @Query(value = "select id from marketplace_resell_listings where id in (:ids) "
+            + "and exists (select 1 from order_item oi where oi.listing_id = marketplace_resell_listings.id)",
+            nativeQuery = true)
+    List<Long> findOrderedIds(@Param("ids") List<Long> ids);
 }

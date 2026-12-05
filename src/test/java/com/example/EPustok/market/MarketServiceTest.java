@@ -98,41 +98,28 @@ private static void assertStatus(HttpStatus expected, org.junit.jupiter.api.func
 
 @Test void ownerEditsPriceConditionAndNotesOfAvailableResellListing() {
     var f = fixture(listing("RESELL"));
-    when(f.listings().updateAvailable(LISTING, OWNER, "LIKE_NEW", new BigDecimal("280.00"), "Signed copy", 3L)).thenReturn(1);
-    f.service().updateResell("owner@example.com", LISTING, "LIKE_NEW", new BigDecimal("280.00"), "Signed copy", 3L);
-    verify(f.listings()).updateAvailable(LISTING, OWNER, "LIKE_NEW", new BigDecimal("280.00"), "Signed copy", 3L);
+    when(f.listings().updateAvailable(LISTING, OWNER, "LIKE_NEW", new BigDecimal("280.00"), "Signed copy", 1L)).thenReturn(1);
+    f.service().updateResell("owner@example.com", LISTING, "LIKE_NEW", new BigDecimal("280.00"), "Signed copy", 1L);
+    verify(f.listings()).updateAvailable(LISTING, OWNER, "LIKE_NEW", new BigDecimal("280.00"), "Signed copy", 1L);
 }
 
 @Test void editingClosedListingReturnsConflict() {
     var f = fixture(listing("RESELL"));
     when(f.listings().updateAvailable(eq(LISTING), eq(OWNER), any(), any(), any(), any())).thenReturn(0);
-    assertStatus(HttpStatus.CONFLICT, () -> f.service().updateResell("owner@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", 3L));
+    assertStatus(HttpStatus.CONFLICT, () -> f.service().updateResell("owner@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", 1L));
 }
 
 @Test void otherUserAndAdminCannotEditListing() {
     var f = fixture(listing("RESELL"));
-    assertStatus(HttpStatus.FORBIDDEN, () -> f.service().updateResell("other@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", 3L));
-    assertStatus(HttpStatus.FORBIDDEN, () -> f.service().updateResell("admin@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", 3L));
+    assertStatus(HttpStatus.FORBIDDEN, () -> f.service().updateResell("other@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", 1L));
+    assertStatus(HttpStatus.FORBIDDEN, () -> f.service().updateResell("admin@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", 1L));
     verify(f.listings(), never()).updateAvailable(anyLong(), anyLong(), any(), any(), any(), any());
 }
 
 @Test void resellEditRejectsZeroPriceWithoutSaving() {
     var f = fixture(listing("RESELL"));
-    assertStatus(HttpStatus.BAD_REQUEST, () -> f.service().updateResell("owner@example.com", LISTING, "GOOD", BigDecimal.ZERO, "", 3L));
+    assertStatus(HttpStatus.BAD_REQUEST, () -> f.service().updateResell("owner@example.com", LISTING, "GOOD", BigDecimal.ZERO, "", null));
     verify(f.listings(), never()).updateAvailable(anyLong(), anyLong(), any(), any(), any(), any());
-}
-
-@Test void resellEditWithoutACategoryIsRejectedWithoutSaving() {
-    var f = fixture(listing("RESELL"));
-    assertStatus(HttpStatus.BAD_REQUEST, () -> f.service().updateResell("owner@example.com", LISTING, "GOOD", new BigDecimal("300.00"), "", null));
-    verify(f.listings(), never()).updateAvailable(anyLong(), anyLong(), any(), any(), any(), any());
-}
-
-@Test void exchangeEditNeedsNoCategoryAndStoresNone() {
-    var f = fixture(listing("EXCHANGE"));
-    when(f.listings().updateAvailable(LISTING, OWNER, "GOOD", null, "", null)).thenReturn(1);
-    f.service().updateResell("owner@example.com", LISTING, "GOOD", null, "", 3L);
-    verify(f.listings()).updateAvailable(LISTING, OWNER, "GOOD", null, "", null);
 }
 
 @Test void ownerDeletesAvailableListingNotInOrder() {

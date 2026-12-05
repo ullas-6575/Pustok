@@ -16,8 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -47,19 +46,24 @@ public class ResellController {
     private final UserRepository users;
     private final MarketService market;
     private final ExchangeOffers offers;
-    private final ExchangeChats chats;
     private final Categories categories;
-    private final AuthRateLimiter limiter;
 
-    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers,
-            ExchangeChats chats, Categories categories, AuthRateLimiter limiter) {
+    @Autowired
+    public ResellController(
+            ResellListings listings,
+            UserRepository users,
+            MarketService market,
+            ExchangeOffers offers,
+            Categories categories) {
         this.listings = listings;
         this.users = users;
         this.market = market;
         this.offers = offers;
-        this.chats = chats;
         this.categories = categories;
-        this.limiter = limiter;
+    }
+
+    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers) {
+        this(listings, users, market, offers, null);
     }
 
     public record ResellForm(
@@ -70,14 +74,12 @@ public class ResellController {
             @DecimalMin("0.01") @DecimalMax(MarketLimits.MAX_PRICE) @Digits(integer = 10, fraction = 2) BigDecimal price,
             @Size(max = 255) String desiredBook,
             @Size(max = 500) String description,
-            /* Category of a used book for sale, required for RESELL; it selects the commission rate. */
             Long categoryId) {}
 
     public record ResellEditForm(
             @NotBlank String bookCondition,
-            @DecimalMin("0.01") @DecimalMax(MarketLimits.MAX_PRICE) @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal price,
             @Size(max = 500) String description,
-            /* Required when the listing is a resale. */
             Long categoryId) {}
 
     public record ExchangeOfferForm(
@@ -143,6 +145,9 @@ public class ResellController {
         model.addAttribute("orderedListingIds", orderedListingIds);
         model.addAttribute("currentUserId", user.getId());
         model.addAttribute("displayName", email.contains("@") ? email.substring(0, email.indexOf('@')) : email);
+        if (categories != null) {
+            model.addAttribute("categories", categories.findAll());
+        }
         return "resell";
     }
 
@@ -163,6 +168,9 @@ public class ResellController {
             }
             if ("RESELL".equals(type) && form.price() == null) {
                 return failed(flash, "Please enter a price for a resell listing.");
+            }
+            if ("RESELL".equals(type) && form.categoryId() == null) {
+                return failed(flash, MarketLimits.CATEGORY_REQUIRED);
             }
 
             User user = currentUser(authentication);
@@ -188,13 +196,8 @@ public class ResellController {
                     condition,
                     price,
                     desired,
-                    desc);
-            listing.categorize(categoryId);
-            // Counted last, so a rejected form does not use up the limit.
-            if (limiter.listingLimitReached(user.getId())) {
-                return failed(flash, AuthRateLimiter.LISTING_THROTTLED);
-            }
-            listings.save(listing);
+                    desc,
+                    "RESELL".equals(type) ? form.categoryId() : null));
 
             flash.addFlashAttribute("message", "RESELL".equals(type)
                     ? "Your used book is now listed in the Resell catalog."
@@ -221,9 +224,6 @@ public class ResellController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid condition");
             }
             String desc = form.description() == null ? "" : form.description().trim();
-            if (form.categoryId() != null && !categories.existsById(form.categoryId())) {
-                return failed(flash, "Choose a category from the list.");
-            }
             market.updateResell(authentication.getName(), id, condition, form.price(), desc, form.categoryId());
             flash.addFlashAttribute("message", "Your listing has been updated.");
         } catch (ResponseStatusException e) {

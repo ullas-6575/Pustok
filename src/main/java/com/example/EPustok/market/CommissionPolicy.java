@@ -1,14 +1,10 @@
 package com.example.EPustok.market;
 
 import java.math.BigDecimal;
-import java.util.Comparator;
+import java.math.RoundingMode;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/**
- * Picks the commission strategy for a resale: of those that apply, the one with the highest rate. The seller chooses
- * the category of a used book, so a category rate can raise the commission but never lower it below the flat rate.
- */
 @Component
 public class CommissionPolicy {
     private final List<CommissionStrategy> strategies;
@@ -18,10 +14,12 @@ public class CommissionPolicy {
     }
 
     public Commission forSale(BigDecimal salePrice, String category) {
-        return strategies.stream()
+        BigDecimal rate = strategies.stream()
                 .filter(strategy -> strategy.appliesTo(category))
-                .map(strategy -> strategy.commissionOn(salePrice, category))
-                .max(Comparator.comparing(Commission::ratePercent))
-                .orElseThrow(() -> new IllegalStateException("No commission strategy applies"));
+                .map(strategy -> strategy.ratePercent(category))
+                .max(BigDecimal::compareTo)
+                .orElseThrow(() -> new IllegalStateException("No commission rate is configured"));
+        BigDecimal amount = salePrice.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        return new Commission(rate, amount);
     }
 }

@@ -37,6 +37,9 @@ public class ResellListing {
     @Column(length = 500)
     private String description;
 
+    @Column(name = "category_id")
+    private Long categoryId;
+
     @Column(nullable = false, length = 20)
     private String status = "AVAILABLE";
 
@@ -69,7 +72,17 @@ public class ResellListing {
         this.status = "AVAILABLE";
     }
 
-    public void categorize(Long categoryId) {
+    public ResellListing(
+            Long userId,
+            String listingType,
+            String title,
+            String author,
+            String bookCondition,
+            BigDecimal price,
+            String desiredBook,
+            String description,
+            Long categoryId) {
+        this(userId, listingType, title, author, bookCondition, price, desiredBook, description);
         this.categoryId = categoryId;
     }
 }
