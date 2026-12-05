@@ -1,38 +1,41 @@
 # Project context
 
-Snapshot: 2026-11-20. Update after each milestone and inspect code before relying on this snapshot.
+Snapshot: 2026-11-28. Inspect the code before relying on this.
 
 ## Goal
 
-Deliver a marketplace for new books, resale and exchange, with buyer checkout, approved sellers and admin oversight. Confirm requirements from the actual academic rubric; the original plan is a proposal.
+A marketplace for new books, resale and exchange, with buyer checkout, approved sellers and admin oversight. Confirm
+requirements against the actual academic rubric; the original plan is a proposal.
 
 ## Implemented
 
-Base package: com.example.EPustok. EPustokApplication starts the app. identity/AuthController handles browser registration and login; SecurityConfig supplies authentication and logout filtering. UserRepository persists User to identity_users. HomeController renders a static home page. Thymeleaf templates are in resources/templates; CSS in resources/static/css. V1 creates the user table.
+Authentication with many-to-many roles; sign-out on all devices; sign-in, sign-up and new-listing limits stored in
+PostgreSQL; seller approval; categories and books; catalog search and paging; cart; checkout; payments with simulated
+bKash and Nagad pages; order and shipment states with failed delivery and return; cancellation, refund records and
+unpaid-order expiry; resell listings with commission; exchange offers and chat; notifications; a Content-Security-Policy
+without inline code; times shown in a configurable zone; migrations V1 to V23; unit, integration and architecture tests;
+Dockerfile, compose, CI workflow and Render blueprint; demo data under the `demo` profile
+([docs/demo-data.md](docs/demo-data.md)).
 
-Supabase supplies PostgreSQL storage. Spring Security owns authentication. Login now uses signed JWTs in an HttpOnly cookie or API Bearer header. Signup assigns BUYER. The entity has one role string; multi-role tables are not implemented.
+Work after commit `2d6f1e8` was uncommitted in the working tree at this snapshot, so CI had not run on it.
 
-Historical session evidence: successful startup on 8081, signup HTTP 200 and two stored user records. These observations do not guarantee the current process or database state.
+## Known gaps
 
-## Known gaps / next work
-
-- Manual signin saves the security context without an explicit session fixation/session authentication strategy.
-- Duplicate registration pre-check does not handle concurrent unique constraint violations.
-- Password character validation does not enforce BCrypt's UTF-8 byte limit.
-- Logout ownership is duplicated between controller and security filter.
-- SecurityConfig permits obsolete /api/auth routes with no handlers.
-- Automatic Flyway baselining should become an explicit bootstrap decision.
-- AdminService and role administration now exist; shopping functionality is still pending.
-
-Start with authentication hardening, then seller/catalog, then checkout. Update roadmap and architecture as implementation changes. Do not describe planned features as completed.
-
-
-JWT update: JwtService, JwtFilter, AuthApiController and V2 revocation migration implement cookie/Bearer login. The manual session-login, anonymous redirect, duplicate logout and obsolete API gaps above are superseded. Other registration hardening items remain.
-
-Roles and controlled admin bootstrap are implemented. See [Admin access guide](docs/admin-access.md). Seller applications/approval remain planned.
-
-Seller/catalog milestone: seller applications and admin approval, category CRUD and seller-owned book CRUD implemented. Homepage books now use database records. See docs/seller-catalog.md.
-
-Cart implemented: persistent per-user items, add/update/remove, stock and own-book checks, live prices and totals. Checkout remains pending. See docs/cart.md.
-
-Test baseline: `./mvnw -B test` runs 79 unit tests (`*Test`) with no database, 0 failures. Checkout rollback is unit-tested through a Spring transaction proxy (CheckoutRollbackTest). Context-dependent tests moved to `*IT` (ApplicationContextIT, CheckoutServiceIT), which failsafe runs; they stay non-running until Day 2 provides a database. Buyer order cancellation (OrderTracking.cancel, V10) now has unit tests for success, non-PLACED, shipment-started and other-buyer cases. V10 is not yet applied to any database.
+- No live deployment URL is recorded, and branch protection cannot be verified from the repository.
+- Prometheus and Grafana get no data: `/actuator/prometheus` is ADMIN only by the owner's decision and no scraper
+  credential exists.
+- No payment provider is integrated. A refund is a record: money collected in cash has to be returned by hand, and the
+  simulated gateways move none. If a simulated gateway is enabled, a buyer can mark their own order as paid.
+- Commission is recorded and shown; there is no payout or settlement.
+- Older used-book listings without a category pay the flat commission until their owner edits them.
+- Notifications have no outbox: one queued during an unclean stop is lost. Email is a logging stub.
+- Chat message limits, the notification queue and the chat message broker live in one instance's memory: run one
+  instance.
+- The listing limit slows creation (30 per account in 15 minutes); it does not cap how many an account can accumulate.
+  Exchange offers are not limited this way.
+- The HTML page for a refused request (403) mentions seller applications whatever was refused.
+- Swagger UI's top-bar logo is drawn without its colours: the security policy blocks the one inline style it adds.
+- JSON responses give timestamps in UTC; pages and chat messages use `APP_TIMEZONE`.
+- Modules share `identity.UserRepository` and a few market repositories (documented in architecture.md).
+- No automated browser tests and no load tests.
+- Team contributions in README are blank, for the team to write.
