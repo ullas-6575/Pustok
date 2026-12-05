@@ -1,9 +1,9 @@
 <th:block xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 
-  <!-- Shared sticky top navigation. active = browse|resell|chat|cart|account|orders|apply|seller|books|sellerorders|admin|applications|categories|adminorders|signin|signup or empty.
+  <!-- Shared sticky top navigation. active = browse|resell|chat|cart|notifications|account|orders|apply|seller|books|sellerorders|admin|applications|categories|adminorders|signin|signup or empty.
        Under 900px the links collapse into a dropdown opened by the hidden checkbox (no JavaScript). -->
   <th:block th:fragment="site-header(active)">
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <svg class="icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
       <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
       <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
@@ -11,6 +11,7 @@
       <symbol id="i-resell" viewBox="0 0 24 24"><path d="M17 3l4 4-4 4M3 7h18M7 21l-4-4 4-4M21 17H3"/></symbol>
       <symbol id="i-messages" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z"/></symbol>
       <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h8.8a1 1 0 0 0 1-.8L20 8H6"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></symbol>
       <symbol id="i-orders" viewBox="0 0 24 24"><path d="M12 2.5l8.5 4.5v10L12 21.5 3.5 17V7z"/><path d="M3.5 7L12 11.5 20.5 7M12 11.5v10M7.8 4.8l8.5 4.6"/></symbol>
       <symbol id="i-account" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
       <symbol id="i-seller" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9M5 12v8h14v-8M10 20v-5h4v5"/></symbol>
@@ -34,6 +35,7 @@
             <a class="nav-link" th:href="@{/resell}" th:aria-current="${active == 'resell' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-resell"/></svg><span>Resell &amp; Exchange</span></a>
             <a class="nav-link" th:href="@{/chat}" th:aria-current="${active == 'chat' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-messages"/></svg><span>Messages</span></a>
             <a class="nav-link" sec:authorize="hasAnyRole('BUYER','SELLER')" th:href="@{/buyer/cart}" th:aria-current="${active == 'cart' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cart"/></svg><span th:text="${cartCount != null and cartCount > 0 ? 'Cart (' + cartCount + ')' : 'Cart'}">Cart</span></a>
+            <a class="nav-link" sec:authorize="isAuthenticated()" th:href="@{/notifications}" th:aria-current="${active == 'notifications' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg><span th:text="${unreadNotifications != null and unreadNotifications > 0 ? 'Notifications (' + unreadNotifications + ')' : 'Notifications'}">Notifications</span></a>
           </div>
           <div class="nav-group" sec:authorize="hasAnyRole('BUYER','SELLER')">
             <details class="nav-dd">
@@ -41,14 +43,16 @@
               <div class="nav-menu">
                 <a class="nav-link" th:href="@{/buyer}" th:aria-current="${active == 'account' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>My account</span></a>
                 <a class="nav-link" th:href="@{/buyer/orders}" th:aria-current="${active == 'orders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>My orders</span></a>
-                <a class="nav-link" sec:authorize="hasRole('BUYER')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Become a seller</span></a>
+                <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
+                <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Become a seller</span></a>
               </div>
             </details>
             <div class="nav-section" role="group" aria-label="Account">
               <p class="nav-heading" aria-hidden="true">Account</p>
               <a class="nav-link" th:href="@{/buyer}" th:aria-current="${active == 'account' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>My account</span></a>
               <a class="nav-link" th:href="@{/buyer/orders}" th:aria-current="${active == 'orders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>My orders</span></a>
-              <a class="nav-link" sec:authorize="hasRole('BUYER')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Become a seller</span></a>
+              <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
+              <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Become a seller</span></a>
             </div>
           </div>
           <div class="nav-group" sec:authorize="hasRole('SELLER')">
@@ -57,14 +61,14 @@
               <div class="nav-menu">
                 <a class="nav-link" th:href="@{/seller}" th:aria-current="${active == 'seller' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dash"/></svg><span>Seller dashboard</span></a>
                 <a class="nav-link" th:href="@{/seller/books}" th:aria-current="${active == 'books' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-books"/></svg><span>My books</span></a>
-                <a class="nav-link" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>Seller orders</span></a>
+                <a class="nav-link" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>Sales</span></a>
               </div>
             </details>
             <div class="nav-section" role="group" aria-label="Seller">
               <p class="nav-heading" aria-hidden="true">Seller</p>
               <a class="nav-link" th:href="@{/seller}" th:aria-current="${active == 'seller' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dash"/></svg><span>Seller dashboard</span></a>
               <a class="nav-link" th:href="@{/seller/books}" th:aria-current="${active == 'books' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-books"/></svg><span>My books</span></a>
-              <a class="nav-link" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>Seller orders</span></a>
+              <a class="nav-link" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>Sales</span></a>
             </div>
           </div>
           <div class="nav-group" sec:authorize="hasRole('ADMIN')">
@@ -97,47 +101,9 @@
         </nav>
       </div>
     </header>
-    <!-- Double-submit guard: after a form submits, its submit buttons are disabled and show a pending label.
-         Skipped for forms with data-no-pending, a non-_self target, or a page script that cancels the submit.
-         Without JavaScript this script never runs and forms submit as normal. -->
-    <script>
-    (function () {
-      var PENDING = 'Working...';
-      var touched = [];
-      function lock(form, submitter) {
-        var controls = form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]');
-        for (var i = 0; i < controls.length; i++) {
-          var el = controls[i];
-          touched.push({ el: el, html: el.innerHTML, value: el.value });
-          el.disabled = true;
-          if (el === submitter) {
-            if (el.tagName === 'BUTTON') { el.textContent = PENDING; } else { el.value = PENDING; }
-          }
-        }
-      }
-      document.addEventListener('submit', function (event) {
-        var form = event.target;
-        if (!form || form.tagName !== 'FORM' || form.hasAttribute('data-no-pending')) { return; }
-        if (form.target && form.target !== '_self') { return; }
-        var submitter = event.submitter || null;
-        // Run after the submit event: the submitter's name/value is already in the form data, and any
-        // page script that calls preventDefault (for example the chat form) has finished.
-        setTimeout(function () {
-          if (event.defaultPrevented) { return; }
-          lock(form, submitter || form.querySelector('button[type="submit"], button:not([type])'));
-        }, 0);
-      });
-      // Back/forward cache can restore a page with controls still locked: undo it.
-      window.addEventListener('pageshow', function (event) {
-        if (!event.persisted) { return; }
-        while (touched.length) {
-          var t = touched.pop();
-          t.el.disabled = false;
-          if (t.el.tagName === 'BUTTON') { t.el.innerHTML = t.html; } else { t.el.value = t.value; }
-        }
-      });
-    })();
-    </script>
+    <!-- Confirmation questions and the double-submit guard. Loaded here, before the page's forms, so it is listening
+         by the time one can be used. Without JavaScript forms submit as normal. -->
+    <script th:src="@{/js/app.js}"></script>
   </th:block>
 
   <!-- Shared site footer. -->

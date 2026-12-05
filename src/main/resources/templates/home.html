@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pustok | Books</title><link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/home.css}">
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}">
 </head>
 <body>
 <th:block th:replace="~{fragments/nav :: site-header(active='')}"></th:block>
@@ -17,6 +18,6 @@
     </div>
   </section>
   <section class="featured" id="featured"><div class="section-head"><div><h2>Newest arrivals</h2></div><a class="text-link" th:href="@{/catalog}">View all books</a></div><div class="book-grid">
-<p th:if="${#lists.isEmpty(books)}">No books yet. Approved sellers will add books soon.</p><article class="book-card" th:each="b : ${books}"><div class="book-cover cover-one"><div class="book-name" th:text="${b.title}"></div><small th:text="${b.author}"></small></div><div class="book-info"><div><b th:text="${b.title}"></b><span th:text="${b.category != null ? b.category.name : 'Book'}"></span></div><strong th:text="${'BDT ' + #numbers.formatDecimal(b.price,1,'COMMA',2,'POINT')}"></strong></div><p th:text="${b.stock > 0 ? 'In stock' : 'Out of stock'}"></p><form sec:authorize="hasAnyRole('BUYER','SELLER')" th:action="@{/buyer/cart/add}" method="post"><input type="hidden" name="bookId" th:value="${b.id}"><button type="submit" th:disabled="${b.stock < 1}" th:aria-label="${b.stock > 0 ? 'Add ' + b.title + ' to cart' : 'Unavailable: ' + b.title}" th:text="${b.stock > 0 ? 'Add to cart' : 'Unavailable'}">Add to cart</button></form></article>  </div></section>
+<p th:if="${#lists.isEmpty(books)}">No books yet. Approved sellers will add books soon.</p><article class="book-card" th:each="b : ${books}"><div class="book-cover cover-one"><div class="book-name" th:text="${b.title}"></div><small th:text="${b.author}"></small></div><div class="book-info"><div><b th:text="${b.title}"></b><span th:text="${b.category != null ? b.category.name : 'Book'}"></span></div><strong th:text="${'BDT ' + #numbers.formatDecimal(b.price,1,'COMMA',2,'POINT')}"></strong></div><p th:text="${b.stock > 0 ? 'In stock' : 'Out of stock'}"></p><form sec:authorize="hasAnyRole('BUYER','SELLER')" th:if="${currentUserId == null or !currentUserId.equals(b.sellerId)}" th:action="@{/buyer/cart/add}" method="post"><input type="hidden" name="bookId" th:value="${b.id}"><button type="submit" th:disabled="${b.stock < 1}" th:aria-label="${b.stock > 0 ? 'Add ' + b.title + ' to cart' : 'Unavailable: ' + b.title}" th:text="${b.stock > 0 ? 'Add to cart' : 'Unavailable'}">Add to cart</button></form><div sec:authorize="hasAnyRole('BUYER','SELLER')" th:if="${currentUserId != null and currentUserId.equals(b.sellerId)}"><button type="button" disabled>Your book</button></div></article>  </div></section>
 </main><th:block th:replace="~{fragments/nav :: site-footer}"></th:block>
 </body></html>

@@ -1,5 +1,6 @@
 package com.example.EPustok.market;
 
+import org.springframework.context.ApplicationEventPublisher;
 import static com.example.EPustok.market.ExchangeState.ACCEPTED;
 import static com.example.EPustok.market.ExchangeState.PROPOSED;
 import static com.example.EPustok.market.ExchangeState.WITHDRAWN;
@@ -76,9 +77,10 @@ class ExchangeOfferWebTest {
         }
         when(offers.saveAndFlush(any(ExchangeOffer.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        MarketService market = new MarketService(users, mock(SellerProfiles.class), listings, offers);
+        MarketService market = new MarketService(users, mock(SellerProfiles.class), listings, offers, mock(ApplicationEventPublisher.class));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(
-                new ExchangeOfferController(market), new ResellController(listings, users, market, offers)).build();
+                new ExchangeOfferController(market, mock(ExchangeChats.class)),
+                new ResellController(listings, users, market, offers, mock(ExchangeChats.class), mock(Categories.class), mock(com.example.EPustok.identity.AuthRateLimiter.class))).build();
         return new Setup(listings, offers, mvc);
     }
 

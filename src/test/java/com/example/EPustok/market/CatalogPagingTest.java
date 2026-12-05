@@ -184,7 +184,7 @@ class CatalogPagingTest {
 
     @Test void unknownBookDetailIsNotFound() {
         Books books = mock(Books.class);
-        when(books.findById(404L)).thenReturn(Optional.empty());
+        when(books.findVisibleById(404L)).thenReturn(Optional.empty());
         var controller = controller(books, mock(SellerProfiles.class), mock(UserRepository.class), mock(ResellListings.class));
         var auth = new UsernamePasswordAuthenticationToken("reader@example.com", "pw", List.of(new SimpleGrantedAuthority("ROLE_BUYER")));
         var ex = assertThrows(ResponseStatusException.class, () -> controller.bookDetail(404L, auth, new ExtendedModelMap()));
@@ -195,8 +195,8 @@ class CatalogPagingTest {
         Books books = mock(Books.class);
         Book inStock = book(10L, 2);
         Book soldOut = book(10L, 0);
-        when(books.findById(1L)).thenReturn(Optional.of(inStock));
-        when(books.findById(2L)).thenReturn(Optional.of(soldOut));
+        when(books.findVisibleById(1L)).thenReturn(Optional.of(inStock));
+        when(books.findVisibleById(2L)).thenReturn(Optional.of(soldOut));
         UserRepository users = mock(UserRepository.class);
         when(users.findByEmailIgnoreCase("seller@example.com")).thenReturn(Optional.of(user(10L, "seller@example.com")));
         when(users.findByEmailIgnoreCase("buyer@example.com")).thenReturn(Optional.of(user(20L, "buyer@example.com")));

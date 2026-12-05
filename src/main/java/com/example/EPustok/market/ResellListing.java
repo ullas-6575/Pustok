@@ -46,6 +46,10 @@ public class ResellListing {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    /** Optional category of a used book; it selects the commission rate when the book is sold. */
+    @Column(name = "category_id")
+    private Long categoryId;
+
     protected ResellListing() {}
 
     public ResellListing(

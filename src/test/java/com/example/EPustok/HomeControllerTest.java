@@ -8,11 +8,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.EPustok.market.Book;
+import com.example.EPustok.identity.User;
+import com.example.EPustok.identity.UserRepository;
 import com.example.EPustok.market.Books;
 import com.example.EPustok.market.Categories;
 import com.example.EPustok.market.Category;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Limit;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -30,7 +33,7 @@ class HomeControllerTest {
         when(categories.findAll()).thenReturn(List.of(fiction));
         ExtendedModelMap model = new ExtendedModelMap();
 
-        String view = new HomeController(books, categories).home(new UsernamePasswordAuthenticationToken("reader@example.com", "pw"), model);
+        String view = new HomeController(books, categories, mock(UserRepository.class)).home(new UsernamePasswordAuthenticationToken("reader@example.com", "pw"), model);
 
         assertEquals("home", view);
         assertEquals(List.of(book), model.getAttribute("books"));
@@ -44,7 +47,7 @@ class HomeControllerTest {
         when(books.findNewestVisible(Limit.of(12))).thenReturn(List.of());
         when(categories.findAll()).thenReturn(List.of());
 
-        new HomeController(books, categories).home(new UsernamePasswordAuthenticationToken("reader@example.com", "pw"), new ExtendedModelMap());
+        new HomeController(books, categories, mock(UserRepository.class)).home(new UsernamePasswordAuthenticationToken("reader@example.com", "pw"), new ExtendedModelMap());
 
         verify(books, never()).findAll();
     }
@@ -56,9 +59,23 @@ class HomeControllerTest {
         when(categories.findAll()).thenReturn(List.of());
         ExtendedModelMap model = new ExtendedModelMap();
 
-        new HomeController(books, categories).home(new UsernamePasswordAuthenticationToken("reader@example.com", "pw"), model);
+        new HomeController(books, categories, mock(UserRepository.class)).home(new UsernamePasswordAuthenticationToken("reader@example.com", "pw"), model);
 
         assertTrue(((List<?>) model.getAttribute("books")).isEmpty());
         assertTrue(((List<?>) model.getAttribute("categories")).isEmpty());
+    }
+
+    /** The template uses the id to leave out "Add to cart" on the signed-in seller's own books. */
+    @Test void passesTheSignedInAccountsIdToThePage() {
+        UserRepository users = mock(UserRepository.class);
+        User seller = mock(User.class);
+        when(seller.getId()).thenReturn(10L);
+        when(users.findByEmailIgnoreCase("seller@example.com")).thenReturn(Optional.of(seller));
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        new HomeController(mock(Books.class), mock(Categories.class), users)
+                .home(new UsernamePasswordAuthenticationToken("seller@example.com", "pw"), model);
+
+        assertEquals(10L, model.getAttribute("currentUserId"));
     }
 }

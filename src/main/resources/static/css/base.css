@@ -217,6 +217,14 @@ main:not([class]) { max-width: var(--container); margin: 0 auto; padding: 0 var(
   .nav-menu .nav-link { color: var(--ink-soft); }
 }
 
+/* Narrow desktop: tighter links keep the single row from overflowing. */
+@media (min-width: 900px) and (max-width: 1099px) {
+  .site-header-inner { gap: var(--space-2); }
+  .site-nav, .nav-main, .nav-group { gap: 0; }
+  .nav-link, .nav-dd > summary { padding: 0 var(--space-2); }
+  .nav-signout-btn { padding: 0 var(--space-2); }
+}
+
 /* Phones and small tablets: logo plus hamburger; links live in a full-width panel under the bar. */
 @media (max-width: 899px) {
   .site-header-inner { padding: 0 0 0 var(--space-4); }
@@ -341,6 +349,10 @@ main:not([class]) { max-width: var(--container); margin: 0 auto; padding: 0 var(
 .btn-sm { min-height: 34px; padding: 6px var(--space-3); font-size: var(--text-xs); }
 .btn-lg { min-height: 48px; padding: 12px var(--space-5); font-size: var(--text-md); }
 .btn-block { width: 100%; }
+
+/* The hidden attribute must win over the display set on buttons and form fields below. */
+[hidden] { display: none !important; }
+.icon-sprite { position: absolute; }
 
 /* ---------- Forms ---------- */
 .field-label {

@@ -1,5 +1,6 @@
 package com.example.EPustok.market;
 
+import org.springframework.context.ApplicationEventPublisher;
 import static com.example.EPustok.market.ExchangeState.ACCEPTED;
 import static com.example.EPustok.market.ExchangeState.PROPOSED;
 import static com.example.EPustok.market.ExchangeState.REJECTED;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.EPustok.identity.User;
@@ -63,7 +65,8 @@ class MarketExchangeOfferTest {
         return o;
     }
 
-    private record Fixture(ResellListings listings, ExchangeOffers offers, MarketService service) {}
+    private record Fixture(ResellListings listings, ExchangeOffers offers, MarketService service,
+            ApplicationEventPublisher events) {}
 
     private static Fixture fixture(ResellListing listing, ExchangeOffer offer) {
         UserRepository users = mock(UserRepository.class);
@@ -76,7 +79,9 @@ class MarketExchangeOfferTest {
         when(listings.findByIdForUpdate(LISTING)).thenReturn(Optional.ofNullable(listing));
         when(offers.findById(OFFER)).thenReturn(Optional.ofNullable(offer));
         when(offers.saveAndFlush(any(ExchangeOffer.class))).thenAnswer(inv -> inv.getArgument(0));
-        return new Fixture(listings, offers, new MarketService(users, mock(SellerProfiles.class), listings, offers));
+        ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+        return new Fixture(listings, offers,
+                new MarketService(users, mock(SellerProfiles.class), listings, offers, events), events);
     }
 
     private static void assertStatus(HttpStatus expected, Executable action) {
@@ -93,6 +98,15 @@ class MarketExchangeOfferTest {
         when(f.offers().transition(OFFER, PROPOSED, ACCEPTED)).thenReturn(1);
         f.service().acceptExchangeOffer("owner@example.com", OFFER);
         verify(f.offers()).transition(OFFER, PROPOSED, ACCEPTED);
+        verify(f.events()).publishEvent(new ExchangeAcceptedEvent(OFFER));
+    }
+
+    @Test
+    void acceptThatLosesTheRacePublishesNothing() {
+        Fixture f = fixture(exchangeListing("AVAILABLE"), offer(PROPOSED));
+        when(f.listings().closeAvailable(LISTING, OWNER)).thenReturn(0);
+        assertStatus(HttpStatus.CONFLICT, () -> f.service().acceptExchangeOffer("owner@example.com", OFFER));
+        verifyNoInteractions(f.events());
     }
 
     @Test
