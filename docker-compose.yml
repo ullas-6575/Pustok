@@ -1,0 +1,99 @@
+# LOCAL DEMO ONLY. Every default below is a throwaway value; never use it on a shared or deployed host.
+#
+#   docker compose --env-file .env.docker.example up --build
+#   docker compose --env-file .env.docker.example down -v        # stop and delete the demo database
+#
+# Add "--profile monitoring" (to both commands) for Prometheus and Grafana.
+#
+# Always pass --env-file. Without it Compose auto-loads the project's .env, which holds credentials
+# for the hosted database. As a second guard, every variable here is named PUSTOK_DOCKER_*, so nothing
+# from that .env can be substituted into this file. Do not add other variable names or "env_file:".
+
+name: pustok-demo
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${PUSTOK_DOCKER_DB_NAME:-pustok}
+      POSTGRES_USER: ${PUSTOK_DOCKER_DB_USER:-pustok}
+      POSTGRES_PASSWORD: ${PUSTOK_DOCKER_DB_PASSWORD:-local-demo-only}
+    ports:
+      - "127.0.0.1:${PUSTOK_DOCKER_DB_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # TCP check: the temporary server used during first-time initialisation does not listen on TCP.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: pustok:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: ${PUSTOK_DOCKER_PROFILE:-demo}
+      DB_URL: jdbc:postgresql://db:5432/${PUSTOK_DOCKER_DB_NAME:-pustok}
+      DB_USERNAME: ${PUSTOK_DOCKER_DB_USER:-pustok}
+      DB_PASSWORD: ${PUSTOK_DOCKER_DB_PASSWORD:-local-demo-only}
+      PORT: "8081"
+      # LOCAL-DEMO-ONLY signing key (Base64 of "local-demo-only-jwt-key-never-use-in-production").
+      JWT_SECRET: ${PUSTOK_DOCKER_JWT_SECRET:-bG9jYWwtZGVtby1vbmx5LWp3dC1rZXktbmV2ZXItdXNlLWluLXByb2R1Y3Rpb24=}
+      # Plain HTTP on localhost: Secure cookies would not be sent back by every client.
+      JWT_COOKIE_SECURE: "false"
+      APP_WEBSOCKET_ALLOWED_ORIGINS: http://localhost:${PUSTOK_DOCKER_APP_PORT:-8081},http://127.0.0.1:${PUSTOK_DOCKER_APP_PORT:-8081}
+      # Demo data (docs/demo-data.md). Blank means the documented demo password. Applied only when seeding.
+      DEMO_PASSWORD: ${PUSTOK_DOCKER_DEMO_PASSWORD:-}
+      # Demo-only payment gateways: no real money. They stay off everywhere else.
+      PAYMENT_MOCK_ENABLED: ${PUSTOK_DOCKER_PAYMENT_MOCK_ENABLED:-true}
+      PAYMENT_BKASH_ENABLED: ${PUSTOK_DOCKER_PAYMENT_BKASH_ENABLED:-true}
+      PAYMENT_NAGAD_ENABLED: ${PUSTOK_DOCKER_PAYMENT_NAGAD_ENABLED:-true}
+      # Longer than the default 24 hours, so the seeded unpaid orders stay available for a demonstration.
+      ORDER_UNPAID_EXPIRY: ${PUSTOK_DOCKER_ORDER_UNPAID_EXPIRY:-P30D}
+      ADMIN_BOOTSTRAP_ENABLED: ${PUSTOK_DOCKER_ADMIN_BOOTSTRAP_ENABLED:-false}
+      ADMIN_EMAIL: ${PUSTOK_DOCKER_ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${PUSTOK_DOCKER_ADMIN_PASSWORD:-}
+      # The zone pages show times in. Stored times stay in UTC.
+      APP_TIMEZONE: ${PUSTOK_DOCKER_APP_TIMEZONE:-Asia/Dhaka}
+      # Makes /actuator/prometheus exist. Only an ADMIN account may read it (an owner decision), so the monitoring
+      # profile's Prometheus, which has no credentials, gets no data from the application and Grafana stays empty.
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+    ports:
+      - "127.0.0.1:${PUSTOK_DOCKER_APP_PORT:-8081}:8081"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    depends_on:
+      - app
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:${PUSTOK_DOCKER_PROMETHEUS_PORT:-9090}:9090"
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [monitoring]
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${PUSTOK_DOCKER_GRAFANA_PASSWORD:-local-demo-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pustok.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${PUSTOK_DOCKER_GRAFANA_PORT:-3000}:3000"
+
+volumes:
+  db-data:

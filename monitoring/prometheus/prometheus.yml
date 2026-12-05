@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: pustok
+    metrics_path: /actuator/prometheus
+    # The endpoint is ADMIN only and this job has no credentials, so scrapes fail: the application answers with a
+    # redirect to /signin. Following it is off, so that shows as a failed scrape instead of parsed HTML.
+    follow_redirects: false
+    static_configs:
+      - targets: ["app:8081"]

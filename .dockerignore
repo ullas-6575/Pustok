@@ -1,0 +1,14 @@
+# Allow-list: only what the Dockerfile copies is sent to the build.
+**
+!pom.xml
+!src
+
+# Explicit exclusions. These stay last so no rule above can re-include them.
+.git
+target
+.env
+.env.*
+**/.env
+**/.env.*
+**/.DS_Store
+**/*.log

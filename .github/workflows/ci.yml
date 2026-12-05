@@ -9,19 +9,69 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels its older run. Runs on main and develop are never cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Branch protection requires a check named exactly "test". Do not rename this job.
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
           cache: maven
 
-      - name: Run unit tests
-        run: ./mvnw -B test
+      # The runner's preinstalled Maven is used so the build does not depend on the wrapper download.
+      # Integration tests use Testcontainers with the runner's Docker engine.
+      - name: Verify (unit tests, integration tests, coverage)
+        run: |
+          mvn -B -ntp -version
+          mvn -B -ntp verify
+
+      - name: Upload JaCoCo report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
+          if-no-files-found: warn
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Build Docker image
+        run: docker build -t pustok:${{ github.sha }} .
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL is not set; deployment skipped."
+            exit 0
+          fi
+          curl --fail --silent --show-error --output /dev/null --max-time 30 --retry 3 \
+            --request POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Render accepted the deploy request. Check the Render dashboard for the deploy result."
