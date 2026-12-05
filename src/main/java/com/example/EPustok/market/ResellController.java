@@ -1,8 +1,10 @@
 package com.example.EPustok.market;
 
+import com.example.EPustok.identity.AuthRateLimiter;
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -10,9 +12,12 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -23,6 +28,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -33,6 +39,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 @RequestMapping("/resell")
 public class ResellController {
+    private static final Logger log = LoggerFactory.getLogger(ResellController.class);
     private static final Set<String> ALLOWED_TYPES = Set.of("RESELL", "EXCHANGE");
     private static final Set<String> ALLOWED_CONDITIONS = Set.of("LIKE_NEW", "GOOD", "FAIR");
 
@@ -40,12 +47,19 @@ public class ResellController {
     private final UserRepository users;
     private final MarketService market;
     private final ExchangeOffers offers;
+    private final ExchangeChats chats;
+    private final Categories categories;
+    private final AuthRateLimiter limiter;
 
-    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers) {
+    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers,
+            ExchangeChats chats, Categories categories, AuthRateLimiter limiter) {
         this.listings = listings;
         this.users = users;
         this.market = market;
         this.offers = offers;
+        this.chats = chats;
+        this.categories = categories;
+        this.limiter = limiter;
     }
 
     public record ResellForm(
@@ -53,14 +67,18 @@ public class ResellController {
             @NotBlank @Size(max = 255) String title,
             @NotBlank @Size(max = 255) String author,
             @NotBlank String bookCondition,
-            @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @DecimalMin("0.01") @DecimalMax(MarketLimits.MAX_PRICE) @Digits(integer = 10, fraction = 2) BigDecimal price,
             @Size(max = 255) String desiredBook,
-            @Size(max = 500) String description) {}
+            @Size(max = 500) String description,
+            /* Category of a used book for sale, required for RESELL; it selects the commission rate. */
+            Long categoryId) {}
 
     public record ResellEditForm(
             @NotBlank String bookCondition,
-            @DecimalMin("0.01") @Digits(integer = 10, fraction = 2) BigDecimal price,
-            @Size(max = 500) String description) {}
+            @DecimalMin("0.01") @DecimalMax(MarketLimits.MAX_PRICE) @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @Size(max = 500) String description,
+            /* Required when the listing is a resale. */
+            Long categoryId) {}
 
     public record ExchangeOfferForm(
             @NotBlank @Size(max = 255) String offeredTitle,
@@ -94,17 +112,35 @@ public class ResellController {
 
         List<ExchangeOffer> sentOffers = offers.findByOffererIdOrderByCreatedAtDesc(user.getId());
         Map<Long, String> offerListingTitles = new HashMap<>();
+        Map<Long, Long> offerListingOwners = new HashMap<>();
         List<Long> targetIds = sentOffers.stream().map(ExchangeOffer::getListingId).distinct().toList();
         if (!targetIds.isEmpty()) {
             for (ResellListing target : listings.findAllById(targetIds)) {
                 offerListingTitles.put(target.getId(), target.getTitle());
+                offerListingOwners.put(target.getId(), target.getUserId());
             }
         }
 
+        // Display names of the other party: offerers on received offers, listing owners on sent offers.
+        Set<Long> peerIds = new HashSet<>(offerListingOwners.values());
+        offersByListing.values().forEach(list -> list.forEach(offer -> peerIds.add(offer.getOffererId())));
+        Map<Long, String> userNames = new HashMap<>();
+        if (!peerIds.isEmpty()) {
+            users.findNamesByIdIn(peerIds).forEach(n -> userNames.put(n.getId(), n.getName()));
+        }
+
+        // Delete is only offered for listings it can remove: AVAILABLE and not part of an order.
+        List<Long> mineIds = mine.stream().map(ResellListing::getId).toList();
+        Set<Long> orderedListingIds = mineIds.isEmpty() ? Set.of() : Set.copyOf(listings.findOrderedIds(mineIds));
+
+        model.addAttribute("categories", categories.findAll());
         model.addAttribute("listings", mine);
         model.addAttribute("offersByListing", offersByListing);
         model.addAttribute("sentOffers", sentOffers);
         model.addAttribute("offerListingTitles", offerListingTitles);
+        model.addAttribute("offerListingOwners", offerListingOwners);
+        model.addAttribute("userNames", userNames);
+        model.addAttribute("orderedListingIds", orderedListingIds);
         model.addAttribute("currentUserId", user.getId());
         model.addAttribute("displayName", email.contains("@") ? email.substring(0, email.indexOf('@')) : email);
         return "resell";
@@ -117,7 +153,7 @@ public class ResellController {
             BindingResult binding,
             RedirectAttributes flash) {
         if (binding.hasErrors()) {
-            return failed(flash, "Check the listing: title and author are required (up to 255 characters), a resell listing needs a price above zero and notes are limited to 500 characters.");
+            return failed(flash, "Check the listing: title and author are required (up to 255 characters), a resell listing needs a price above zero and at most " + MarketLimits.MAX_PRICE + ", and notes are limited to 500 characters.");
         }
         try {
             String type = form.listingType().trim().toUpperCase();
@@ -136,7 +172,15 @@ public class ResellController {
                     : null;
             String desc = form.description() == null ? "" : form.description().trim();
 
-            listings.save(new ResellListing(
+            Long categoryId = "RESELL".equals(type) ? form.categoryId() : null;
+            if ("RESELL".equals(type) && categoryId == null) {
+                return failed(flash, MarketLimits.CATEGORY_REQUIRED);
+            }
+            if (categoryId != null && !categories.existsById(categoryId)) {
+                return failed(flash, "Choose a category from the list.");
+            }
+
+            ResellListing listing = new ResellListing(
                     user.getId(),
                     type,
                     form.title().trim(),
@@ -144,7 +188,13 @@ public class ResellController {
                     condition,
                     price,
                     desired,
-                    desc));
+                    desc);
+            listing.categorize(categoryId);
+            // Counted last, so a rejected form does not use up the limit.
+            if (limiter.listingLimitReached(user.getId())) {
+                return failed(flash, AuthRateLimiter.LISTING_THROTTLED);
+            }
+            listings.save(listing);
 
             flash.addFlashAttribute("message", "RESELL".equals(type)
                     ? "Your used book is now listed in the Resell catalog."
@@ -163,7 +213,7 @@ public class ResellController {
             BindingResult binding,
             RedirectAttributes flash) {
         if (binding.hasErrors()) {
-            return failed(flash, "Check the listing: a condition is required, a resell price must be above zero and notes are limited to 500 characters.");
+            return failed(flash, "Check the listing: a condition is required, a resell price must be above zero and at most " + MarketLimits.MAX_PRICE + ", and notes are limited to 500 characters.");
         }
         try {
             String condition = form.bookCondition().trim().toUpperCase();
@@ -171,7 +221,10 @@ public class ResellController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid condition");
             }
             String desc = form.description() == null ? "" : form.description().trim();
-            market.updateResell(authentication.getName(), id, condition, form.price(), desc);
+            if (form.categoryId() != null && !categories.existsById(form.categoryId())) {
+                return failed(flash, "Choose a category from the list.");
+            }
+            market.updateResell(authentication.getName(), id, condition, form.price(), desc, form.categoryId());
             flash.addFlashAttribute("message", "Your listing has been updated.");
         } catch (ResponseStatusException e) {
             return failed(flash, reasonOf(e));
@@ -191,6 +244,7 @@ public class ResellController {
         }
         try {
             market.makeExchangeOffer(authentication.getName(), listingId, form.offeredTitle(), form.offeredAuthor());
+            openChat(authentication.getName(), listingId);
             flash.addFlashAttribute("message", "Your offer has been sent to the listing owner.");
         } catch (ResponseStatusException e) {
             return failed(flash, reasonOf(e));
@@ -199,25 +253,41 @@ public class ResellController {
     }
 
     @PostMapping("/{id}/close")
-    public String close(Authentication authentication, @PathVariable long id, RedirectAttributes flash) {
+    public String close(Authentication authentication, @PathVariable long id,
+            @RequestParam(required = false) String redirectTo, RedirectAttributes flash) {
         try {
             market.closeResell(authentication.getName(), id);
             flash.addFlashAttribute("message", "Listing closed.");
         } catch (ResponseStatusException e) {
-            return failed(flash, reasonOf(e));
+            failed(flash, reasonOf(e));
         }
-        return "redirect:/resell";
+        return back(redirectTo);
     }
 
     @PostMapping("/{id}/delete")
-    public String delete(Authentication authentication, @PathVariable long id, RedirectAttributes flash) {
+    public String delete(Authentication authentication, @PathVariable long id,
+            @RequestParam(required = false) String redirectTo, RedirectAttributes flash) {
         try {
             market.deleteResell(authentication.getName(), id);
             flash.addFlashAttribute("message", "Listing deleted.");
         } catch (ResponseStatusException e) {
-            return failed(flash, reasonOf(e));
+            failed(flash, reasonOf(e));
         }
-        return "redirect:/resell";
+        return back(redirectTo);
+    }
+
+    /** Admin moderation posts from the catalog and returns there; only that fixed target is accepted. */
+    private static String back(String redirectTo) {
+        return "/catalog".equals(redirectTo) ? "redirect:/catalog" : "redirect:/resell";
+    }
+
+    /** The offer is already saved. Its chat can still be opened from the offer list if this fails. */
+    private void openChat(String offererEmail, long listingId) {
+        try {
+            chats.openOrGet(offererEmail, listingId);
+        } catch (RuntimeException e) {
+            log.warn("Could not open the chat for an offer on listing {}", listingId, e);
+        }
     }
 
     /** Failures are flashed as both message and error so the page shows them as an alert. */

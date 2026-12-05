@@ -1,5 +1,7 @@
 package com.example.EPustok.market;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.example.EPustok.identity.AuthRateLimiter;
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
 import java.math.BigDecimal;
@@ -43,14 +45,20 @@ class ResellControllerTest {
 
     private record Setup(ResellListings listings, UserRepository users, ResellController controller, MockMvc mvc) {}
 
+    private static Categories categoriesWithThree() {
+        Categories categories = mock(Categories.class);
+        when(categories.existsById(3L)).thenReturn(true);
+        return categories;
+    }
+
     private static Setup setup() {
         ResellListings listings = mock(ResellListings.class);
         UserRepository users = mock(UserRepository.class);
         User buyer = signedInUser(2L, "buyer@example.com");
         when(users.findByEmailIgnoreCase("buyer@example.com")).thenReturn(Optional.of(buyer));
         when(listings.save(any(ResellListing.class))).thenAnswer(inv -> inv.getArgument(0));
-        MarketService market = new MarketService(users, mock(SellerProfiles.class), listings, mock(ExchangeOffers.class));
-        ResellController controller = new ResellController(listings, users, market, mock(ExchangeOffers.class));
+        MarketService market = new MarketService(users, mock(SellerProfiles.class), listings, mock(ExchangeOffers.class), mock(ApplicationEventPublisher.class));
+        ResellController controller = new ResellController(listings, users, market, mock(ExchangeOffers.class), mock(ExchangeChats.class), categoriesWithThree(), mock(AuthRateLimiter.class));
         MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
         return new Setup(listings, users, controller, mvc);
     }
@@ -61,21 +69,23 @@ class ResellControllerTest {
     void anyUserCanCreateResellAndExchangeListings() {
         ResellListings listings = mock(ResellListings.class);
         UserRepository users = mock(UserRepository.class);
-        User buyer = new User("Buyer", "buyer@example.com", "hash");
+        User buyer = signedInUser(2L, "buyer@example.com");
         when(users.findByEmailIgnoreCase("buyer@example.com")).thenReturn(Optional.of(buyer));
         when(listings.save(any(ResellListing.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        ResellController controller = new ResellController(listings, users, mock(MarketService.class), mock(ExchangeOffers.class));
+        Categories categories = mock(Categories.class);
+        when(categories.existsById(3L)).thenReturn(true);
+        ResellController controller = new ResellController(listings, users, mock(MarketService.class), mock(ExchangeOffers.class), mock(ExchangeChats.class), categories, mock(AuthRateLimiter.class));
         var auth = new UsernamePasswordAuthenticationToken("buyer@example.com", "pw");
 
         var resellForm = new ResellController.ResellForm("RESELL", "Clean Code", "Robert Martin", "GOOD",
-                new BigDecimal("350.00"), null, "Hardcover");
+                new BigDecimal("350.00"), null, "Hardcover", 3L);
         String resellRedirect = controller.create(auth, resellForm,
                 new BeanPropertyBindingResult(resellForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", resellRedirect);
 
         var exchangeForm = new ResellController.ResellForm("EXCHANGE", "The Hobbit", "J.R.R. Tolkien", "LIKE_NEW",
-                null, "The Silmarillion", "Negotiate via chat");
+                null, "The Silmarillion", "Negotiate via chat", null);
         String exchangeRedirect = controller.create(auth, exchangeForm,
                 new BeanPropertyBindingResult(exchangeForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", exchangeRedirect);
@@ -88,13 +98,24 @@ class ResellControllerTest {
         Setup s = setup();
         s.mvc().perform(post("/resell").principal(BUYER)
                         .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
-                        .param("bookCondition", "GOOD").param("price", "350.00")
+                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "3")
                         .param("status", "CLOSED").param("userId", "99"))
                 .andExpect(status().is3xxRedirection());
         ArgumentCaptor<ResellListing> saved = ArgumentCaptor.forClass(ResellListing.class);
         verify(s.listings()).save(saved.capture());
         assertEquals("AVAILABLE", saved.getValue().getStatus());
         assertEquals(2L, saved.getValue().getUserId());
+    }
+
+    @Test
+    void createRejectsAnUnknownCategoryWithoutSaving() throws Exception {
+        Setup s = setup();
+        s.mvc().perform(post("/resell").principal(BUYER)
+                        .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
+                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "999"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", "Choose a category from the list."));
+        verify(s.listings(), never()).save(any(ResellListing.class));
     }
 
     @Test
@@ -149,7 +170,23 @@ class ResellControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attributeExists("error"));
         verify(s.listings(), never()).updateAvailable(ArgumentMatchers.anyLong(), ArgumentMatchers.anyLong(),
-                any(), any(), any());
+                any(), any(), any(), any());
+    }
+
+    @Test
+    void createRejectsAResaleWithoutACategoryButNotAnExchange() throws Exception {
+        Setup s = setup();
+        s.mvc().perform(post("/resell").principal(BUYER)
+                        .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
+                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", ""))
+                .andExpect(flash().attribute("error", "Choose a category for a used book you are selling."));
+        verify(s.listings(), never()).save(any(ResellListing.class));
+
+        s.mvc().perform(post("/resell").principal(BUYER)
+                        .param("listingType", "EXCHANGE").param("title", "Dune").param("author", "Frank Herbert")
+                        .param("bookCondition", "GOOD"))
+                .andExpect(flash().attributeCount(1));
+        verify(s.listings()).save(any(ResellListing.class));
     }
 
     @Test
@@ -162,7 +199,7 @@ class ResellControllerTest {
         when(listings.findByUserIdOrderByCreatedAtDesc(2L)).thenReturn(List.of(mine));
 
         ExtendedModelMap model = new ExtendedModelMap();
-        new ResellController(listings, users, mock(MarketService.class), mock(ExchangeOffers.class)).myListings(BUYER, model);
+        new ResellController(listings, users, mock(MarketService.class), mock(ExchangeOffers.class), mock(ExchangeChats.class), mock(Categories.class), mock(AuthRateLimiter.class)).myListings(BUYER, model);
         assertEquals(List.of(mine), model.get("listings"));
         verify(listings, never()).findAll();
     }
@@ -183,7 +220,7 @@ class ResellControllerTest {
         when(offers.findByListingIdInOrderByCreatedAtDesc(any())).thenReturn(List.of(offer));
 
         ExtendedModelMap model = new ExtendedModelMap();
-        new ResellController(listings, users, mock(MarketService.class), offers).myListings(BUYER, model);
+        new ResellController(listings, users, mock(MarketService.class), offers, mock(ExchangeChats.class), mock(Categories.class), mock(AuthRateLimiter.class)).myListings(BUYER, model);
 
         @SuppressWarnings("unchecked")
         Map<Long, List<ExchangeOffer>> byListing = (Map<Long, List<ExchangeOffer>>) model.get("offersByListing");

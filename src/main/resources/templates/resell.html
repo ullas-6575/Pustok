@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Resell &amp; Exchange | Pustok</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}">
   
   <link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/workspace.css}">
 </head>
@@ -24,7 +25,7 @@
       <h2>Create a resell or exchange listing</h2>
       <form class="listing-form" th:action="@{/resell}" method="post">
         <label class="field-label">Listing type
-          <select name="listingType" id="listingType" required onchange="toggleListingFields()">
+          <select name="listingType" id="listingType" required>
             <option value="RESELL">Resell (Sell used book)</option>
             <option value="EXCHANGE">Exchange (Swap a book)</option>
           </select>
@@ -43,7 +44,13 @@
           </select>
         </label>
         <label class="field-label" id="priceField">Price (BDT)
-          <input name="price" id="priceInput" type="number" min="0.01" step="0.01" placeholder="e.g. 250.00" required>
+          <input name="price" id="priceInput" type="number" min="0.01" max="1000000" step="0.01" placeholder="e.g. 250.00" required>
+        </label>
+        <label class="field-label" id="categoryField">Category
+          <select name="categoryId" id="categoryInput" required>
+            <option value="">Choose a category</option>
+            <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.name}">Category</option>
+          </select>
         </label>
         <label class="field-label" id="desiredBookField" hidden>Desired book for exchange
           <input name="desiredBook" id="desiredBookInput" placeholder="e.g. Atomic Habits or Fiction" maxlength="255">
@@ -51,6 +58,8 @@
         <label class="field-label span-all">Notes (optional)
           <input name="description" placeholder="Edition, highlights, pickup/shipping notes" maxlength="500">
         </label>
+        <p class="hint span-all" th:if="${#lists.isEmpty(categories)}">No categories exist yet, so used books cannot be listed for sale. An admin has to add one.</p>
+        <p class="hint span-all" id="commissionHint">Pustok keeps a commission from each used book sale. The buyer pays your price; the commission is shown under Sales.</p>
         <button type="submit" class="listing-submit">Publish listing</button>
       </form>
     </section>
@@ -74,17 +83,21 @@
           <p th:if="${item.listingType == 'RESELL' and item.price != null}" th:text="${'Price: BDT ' + item.price}"></p>
           <p th:if="${item.listingType == 'EXCHANGE'}" th:text="${'Exchange for: ' + item.desiredBook}"></p>
           <p th:if="${!#strings.isEmpty(item.description)}" th:text="${item.description}"></p>
+          <p th:if="${item.listingType == 'RESELL' and item.status == 'AVAILABLE' and item.categoryId == null}">This listing has no category, so the standard commission applies. Edit the listing to choose one.</p>
         </div>
         <div class="listing-actions">
           <form th:if="${item.status == 'AVAILABLE'}" th:action="@{/resell/{id}/close(id=${item.id})}" method="post">
             <button type="submit" class="btn-secondary" th:aria-label="${'Mark ' + item.title + ' as closed'}">Mark closed</button>
           </form>
-          <form th:action="@{/resell/{id}/delete(id=${item.id})}" method="post"
-                onsubmit="return confirm('Delete this listing? This cannot be undone.');">
+          <form th:if="${item.status == 'AVAILABLE' and !orderedListingIds.contains(item.id)}"
+                th:action="@{/resell/{id}/delete(id=${item.id})}" method="post"
+                data-confirm="Delete this listing? Its offers and chats are removed too. This cannot be undone.">
             <button type="submit" class="btn-danger" th:aria-label="${'Delete listing ' + item.title}">Delete</button>
           </form>
         </div>
       </div>
+
+      <p th:if="${orderedListingIds.contains(item.id)}">This listing is part of an order, so it cannot be deleted. See <a th:href="@{/seller/orders}">your sales</a>.</p>
 
       <details class="listing-edit" th:if="${item.status == 'AVAILABLE'}">
         <summary>Edit listing</summary>
@@ -97,7 +110,13 @@
             </select>
           </label>
           <label th:if="${item.listingType == 'RESELL'}">Price (BDT)
-            <input name="price" type="number" min="0.01" step="0.01" required th:value="${item.price}">
+            <input name="price" type="number" min="0.01" max="1000000" step="0.01" required th:value="${item.price}">
+          </label>
+          <label th:if="${item.listingType == 'RESELL'}">Category
+            <select name="categoryId" required>
+              <option value="" th:selected="${item.categoryId == null}">Choose a category</option>
+              <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.name}" th:selected="${item.categoryId != null and item.categoryId == c.id}">Category</option>
+            </select>
           </label>
           <label>Notes
             <input name="description" maxlength="500" th:value="${item.description}">
@@ -110,17 +129,22 @@
         <h3>Offers received</h3>
         <p th:if="${#lists.isEmpty(offersByListing[item.id])}">No offers yet.</p>
         <ul>
-          <li th:each="o : ${offersByListing[item.id]}">
+          <li th:each="o : ${offersByListing[item.id]}" th:with="peer=${userNames[o.offererId] ?: 'Reader'}">
             <span th:text="${o.offeredTitle + ' by ' + o.offeredAuthor}">Offered book</span>
-            <span class="offer-status" th:text="${#strings.capitalize(#strings.toLowerCase(o.status))}">PROPOSED</span>
-            <span class="offer-actions" th:if="${o.status == 'PROPOSED'}">
-              <form th:action="@{/exchange-offers/{id}/accept(id=${o.id})}" method="post"
-                    onsubmit="return confirm('Accept this offer? The listing will close and other offers will be declined.');">
-                <button type="submit" th:aria-label="${'Accept offer for ' + item.title}">Accept</button>
+            <span th:text="${'Offered by ' + peer}">Offered by Reader</span>
+            <span class="offer-status" th:text="${#strings.capitalize(#strings.toLowerCase(o.status.name()))}">PROPOSED</span>
+            <span class="offer-actions">
+              <form th:if="${o.status.name() == 'PROPOSED' and item.status == 'AVAILABLE'}"
+                    th:action="@{/exchange-offers/{id}/accept(id=${o.id})}" method="post"
+                    data-confirm="Accept this offer? The listing will close and other offers will be declined.">
+                <button type="submit" th:aria-label="${'Accept offer from ' + peer + ' for ' + item.title}">Accept</button>
               </form>
-              <form th:action="@{/exchange-offers/{id}/reject(id=${o.id})}" method="post"
-                    onsubmit="return confirm('Decline this offer?');">
-                <button type="submit" class="btn-secondary" th:aria-label="${'Decline offer for ' + item.title}">Decline</button>
+              <form th:if="${o.status.name() == 'PROPOSED'}" th:action="@{/exchange-offers/{id}/reject(id=${o.id})}" method="post"
+                    data-confirm="Decline this offer?">
+                <button type="submit" class="btn-secondary" th:aria-label="${'Decline offer from ' + peer + ' for ' + item.title}">Decline</button>
+              </form>
+              <form th:action="@{/exchange-offers/{id}/chat(id=${o.id})}" method="post">
+                <button type="submit" class="btn-secondary chat-link" th:text="${'Chat with ' + peer}">Chat</button>
               </form>
             </span>
           </li>
@@ -133,37 +157,26 @@
         <h2>Offers you have made</h2>
       </div>
       <ul>
-        <li th:each="o : ${sentOffers}">
+        <li th:each="o : ${sentOffers}" th:with="peer=${userNames[offerListingOwners[o.listingId]] ?: 'Reader'}">
           <span th:text="${'Your ' + o.offeredTitle + ' by ' + o.offeredAuthor + ' for ' + (offerListingTitles[o.listingId] ?: 'a listing')}">Offer</span>
-          <span class="offer-status" th:text="${#strings.capitalize(#strings.toLowerCase(o.status))}">PROPOSED</span>
-          <form th:if="${o.status == 'PROPOSED'}" th:action="@{/exchange-offers/{id}/withdraw(id=${o.id})}" method="post"
-                onsubmit="return confirm('Withdraw this offer?');">
-            <button type="submit" class="btn-secondary">Withdraw</button>
-          </form>
+          <span th:text="${'Listed by ' + peer}">Listed by Reader</span>
+          <span class="offer-status" th:text="${#strings.capitalize(#strings.toLowerCase(o.status.name()))}">PROPOSED</span>
+          <span class="offer-actions">
+            <form th:if="${o.status.name() == 'PROPOSED'}" th:action="@{/exchange-offers/{id}/withdraw(id=${o.id})}" method="post"
+                  data-confirm="Withdraw this offer?">
+              <button type="submit" class="btn-secondary">Withdraw</button>
+            </form>
+            <form th:action="@{/exchange-offers/{id}/chat(id=${o.id})}" method="post">
+              <button type="submit" class="btn-secondary chat-link" th:text="${'Chat with ' + peer}">Chat</button>
+            </form>
+          </span>
         </li>
       </ul>
     </section>
   </div>
 </main>
 
-<script>
-  function toggleListingFields() {
-    var type = document.getElementById('listingType').value;
-    var priceField = document.getElementById('priceField');
-    var priceInput = document.getElementById('priceInput');
-    var desiredField = document.getElementById('desiredBookField');
-    if (type === 'EXCHANGE') {
-      priceField.style.display = 'none';
-      priceInput.required = false;
-      priceInput.value = '';
-      desiredField.style.display = 'flex';
-    } else {
-      priceField.style.display = 'flex';
-      priceInput.required = true;
-      desiredField.style.display = 'none';
-    }
-  }
-</script>
+<script th:src="@{/js/resell.js}"></script>
 
 <th:block th:replace="~{fragments/nav :: site-footer}"></th:block>
 </body>
