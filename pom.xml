@@ -220,6 +220,10 @@
 									<artifactId>lombok</artifactId>
 								</path>
 							</annotationProcessorPaths>
+							<compilerArgs>
+								<arg>-processor</arg>
+								<arg>lombok.launch.AnnotationProcessorHider$AnnotationProcessor</arg>
+							</compilerArgs>
 						</configuration>
 					</execution>
 					<execution>
@@ -235,6 +239,10 @@
 									<artifactId>lombok</artifactId>
 								</path>
 							</annotationProcessorPaths>
+							<compilerArgs>
+								<arg>-processor</arg>
+								<arg>lombok.launch.AnnotationProcessorHider$AnnotationProcessor</arg>
+							</compilerArgs>
 						</configuration>
 					</execution>
 				</executions>

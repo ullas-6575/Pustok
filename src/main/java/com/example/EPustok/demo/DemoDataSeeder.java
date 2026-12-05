@@ -316,8 +316,7 @@ class DemoDataSeeder implements ApplicationRunner {
         private void resell(Map<String, Long> used, String owner, String title, String author, String condition,
                 String price, String notes, String category) {
             ResellListing listing = new ResellListing(ids.get(owner), "RESELL", title, author, condition,
-                    new BigDecimal(price), null, notes);
-            listing.categorize(category == null ? null : categoryIds.get(category));
+                    new BigDecimal(price), null, notes, category == null ? null : categoryIds.get(category));
             used.put(title, listings.save(listing).getId());
         }
 

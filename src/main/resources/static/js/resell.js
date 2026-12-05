@@ -3,12 +3,11 @@
   var listingType = document.getElementById('listingType');
   if (!listingType) { return; }
 
-  listingType.addEventListener('change', function () {
+  function updateFields() {
     var exchange = listingType.value === 'EXCHANGE';
     var priceInput = document.getElementById('priceInput');
     var categoryInput = document.getElementById('categoryInput');
 
-    document.getElementById('commissionHint').hidden = exchange;
     document.getElementById('categoryField').hidden = exchange;
     document.getElementById('priceField').hidden = exchange;
     document.getElementById('desiredBookField').hidden = !exchange;
@@ -18,5 +17,8 @@
       categoryInput.value = '';
       priceInput.value = '';
     }
-  });
+  }
+
+  listingType.addEventListener('change', updateFields);
+  updateFields();
 })();

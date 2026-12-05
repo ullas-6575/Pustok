@@ -3,6 +3,8 @@ package com.example.EPustok.market;
 import com.example.EPustok.identity.AuthRateLimiter;
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -46,7 +48,9 @@ public class ResellController {
     private final UserRepository users;
     private final MarketService market;
     private final ExchangeOffers offers;
+    private final ExchangeChats chats;
     private final Categories categories;
+    private final AuthRateLimiter limiter;
 
     @Autowired
     public ResellController(
@@ -54,16 +58,16 @@ public class ResellController {
             UserRepository users,
             MarketService market,
             ExchangeOffers offers,
-            Categories categories) {
+            ExchangeChats chats,
+            Categories categories,
+            AuthRateLimiter limiter) {
         this.listings = listings;
         this.users = users;
         this.market = market;
         this.offers = offers;
+        this.chats = chats;
         this.categories = categories;
-    }
-
-    public ResellController(ResellListings listings, UserRepository users, MarketService market, ExchangeOffers offers) {
-        this(listings, users, market, offers, null);
+        this.limiter = limiter;
     }
 
     public record ResellForm(
@@ -174,6 +178,9 @@ public class ResellController {
             }
 
             User user = currentUser(authentication);
+            if (limiter.listingLimitReached(user.getId())) {
+                return failed(flash, AuthRateLimiter.LISTING_THROTTLED);
+            }
             BigDecimal price = "RESELL".equals(type) ? form.price() : null;
             String desired = "EXCHANGE".equals(type)
                     ? (form.desiredBook() == null || form.desiredBook().isBlank() ? "Open to book exchange offers" : form.desiredBook().trim())
@@ -197,7 +204,8 @@ public class ResellController {
                     price,
                     desired,
                     desc,
-                    "RESELL".equals(type) ? form.categoryId() : null));
+                    "RESELL".equals(type) ? form.categoryId() : null);
+            listings.save(listing);
 
             flash.addFlashAttribute("message", "RESELL".equals(type)
                     ? "Your used book is now listed in the Resell catalog."
