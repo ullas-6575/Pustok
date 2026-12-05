@@ -51,10 +51,13 @@ class ResellControllerTest {
         return categories;
     }
 
-    private static Setup setup() {
+    private static Setup setup() { return setup(false); }
+
+    private static Setup setup(boolean merchant) {
         ResellListings listings = mock(ResellListings.class);
         UserRepository users = mock(UserRepository.class);
         User buyer = signedInUser(2L, "buyer@example.com");
+        if (merchant) buyer.grantRole(com.example.EPustok.identity.Role.MERCHANT);
         when(users.findByEmailIgnoreCase("buyer@example.com")).thenReturn(Optional.of(buyer));
         when(listings.save(any(ResellListing.class))).thenAnswer(inv -> inv.getArgument(0));
         MarketService market = new MarketService(users, mock(SellerProfiles.class), listings, mock(ExchangeOffers.class), mock(ApplicationEventPublisher.class));
@@ -66,27 +69,30 @@ class ResellControllerTest {
     private static final UsernamePasswordAuthenticationToken BUYER = new UsernamePasswordAuthenticationToken("buyer@example.com", "pw");
 
     @Test
-    void anyUserCanCreateResellAndExchangeListings() {
+    void merchantCanResellAndNormalUserCanExchange() {
         ResellListings listings = mock(ResellListings.class);
         UserRepository users = mock(UserRepository.class);
-        User buyer = signedInUser(2L, "buyer@example.com");
+        User merchant = signedInUser(2L, "merchant@example.com");
+        merchant.grantRole(com.example.EPustok.identity.Role.MERCHANT);
+        User buyer = signedInUser(3L, "buyer@example.com");
+        when(users.findByEmailIgnoreCase("merchant@example.com")).thenReturn(Optional.of(merchant));
         when(users.findByEmailIgnoreCase("buyer@example.com")).thenReturn(Optional.of(buyer));
         when(listings.save(any(ResellListing.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Categories categories = mock(Categories.class);
         when(categories.existsById(3L)).thenReturn(true);
-        ResellController controller = new ResellController(listings, users, mock(MarketService.class), mock(ExchangeOffers.class), mock(ExchangeChats.class), categories, mock(AuthRateLimiter.class));
-        var auth = new UsernamePasswordAuthenticationToken("buyer@example.com", "pw");
+        MarketService market = new MarketService(users, mock(SellerProfiles.class), listings, mock(ExchangeOffers.class), mock(ApplicationEventPublisher.class));
+        ResellController controller = new ResellController(listings, users, market, mock(ExchangeOffers.class), mock(ExchangeChats.class), categories, mock(AuthRateLimiter.class));
 
         var resellForm = new ResellController.ResellForm("RESELL", "Clean Code", "Robert Martin", "GOOD",
                 new BigDecimal("350.00"), null, "Hardcover", 3L);
-        String resellRedirect = controller.create(auth, resellForm,
+        String resellRedirect = controller.create(new UsernamePasswordAuthenticationToken("merchant@example.com", "pw"), resellForm,
                 new BeanPropertyBindingResult(resellForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", resellRedirect);
 
         var exchangeForm = new ResellController.ResellForm("EXCHANGE", "The Hobbit", "J.R.R. Tolkien", "LIKE_NEW",
                 null, "The Silmarillion", "Negotiate via chat", null);
-        String exchangeRedirect = controller.create(auth, exchangeForm,
+        String exchangeRedirect = controller.create(new UsernamePasswordAuthenticationToken("buyer@example.com", "pw"), exchangeForm,
                 new BeanPropertyBindingResult(exchangeForm, "resellForm"), new RedirectAttributesModelMap());
         assertEquals("redirect:/resell", exchangeRedirect);
         assertNull(listings.findById(999L).orElse(null));
@@ -94,8 +100,19 @@ class ResellControllerTest {
     }
 
     @Test
-    void createIgnoresClientSuppliedStatusAndOwner() throws Exception {
+    void normalUserCannotCreateAResellListing() throws Exception {
         Setup s = setup();
+        s.mvc().perform(post("/resell").principal(BUYER)
+                        .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
+                        .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "3"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", "Apply for and receive merchant approval to resell books."));
+        verify(s.listings(), never()).save(any(ResellListing.class));
+    }
+
+    @Test
+    void createIgnoresClientSuppliedStatusAndOwner() throws Exception {
+        Setup s = setup(true);
         s.mvc().perform(post("/resell").principal(BUYER)
                         .param("listingType", "RESELL").param("title", "Clean Code").param("author", "Robert Martin")
                         .param("bookCondition", "GOOD").param("price", "350.00").param("categoryId", "3")

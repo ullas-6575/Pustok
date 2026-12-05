@@ -36,22 +36,22 @@ class AdminServiceTest {
     }
 
     @Test void demotingApprovedSellerResetsSellerProfileSoTheyCanReapply() {
-        User seller = account(7L, Role.BUYER, Role.SELLER);
+        User seller = account(7L, Role.BUYER, Role.MERCHANT);
 
         var view = admin.changeRoles(7L, Set.of(Role.BUYER));
 
         assertEquals(EnumSet.of(Role.BUYER), seller.getRoles());
         assertEquals(java.util.List.of("BUYER"), view.roles());
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).update(sql.capture(), eq(7L));
-        assertTrue(sql.getValue().contains("seller_profile"));
-        assertTrue(sql.getValue().contains("'REJECTED'"));
+        verify(jdbc, org.mockito.Mockito.times(2)).update(sql.capture(), eq(7L));
+        assertTrue(sql.getAll().stream().anyMatch(query -> query.contains("seller_profile") && query.contains("'REJECTED'")));
+        assertTrue(sql.getAll().stream().anyMatch(query -> query.contains("marketplace_resell_listings") && query.contains("'CLOSED'")));
     }
 
     @Test void sellerRoleIsOnlyGrantedByApproval() {
         User buyer = account(7L, Role.BUYER);
-        assertRefused(HttpStatus.BAD_REQUEST, "Use seller application approval",
-                () -> admin.changeRoles(7L, Set.of(Role.BUYER, Role.SELLER)));
+        assertRefused(HttpStatus.BAD_REQUEST, "Use merchant application approval",
+                () -> admin.changeRoles(7L, Set.of(Role.BUYER, Role.MERCHANT)));
         assertEquals(EnumSet.of(Role.BUYER), buyer.getRoles());
     }
 
@@ -64,8 +64,8 @@ class AdminServiceTest {
     }
 
     @Test void theBuyerRoleCannotBeRemoved() {
-        account(7L, Role.BUYER, Role.SELLER);
-        for (Set<Role> requested : java.util.List.<Set<Role>>of(Set.of(), Set.of(Role.SELLER))) {
+        account(7L, Role.BUYER, Role.MERCHANT);
+        for (Set<Role> requested : java.util.List.<Set<Role>>of(Set.of(), Set.of(Role.MERCHANT))) {
             assertRefused(HttpStatus.BAD_REQUEST, "Every account keeps the buyer role",
                     () -> admin.changeRoles(7L, requested));
         }
@@ -79,9 +79,9 @@ class AdminServiceTest {
     }
 
     @Test void requestingTheCurrentRolesChangesNothing() {
-        account(7L, Role.BUYER, Role.SELLER);
+        account(7L, Role.BUYER, Role.MERCHANT);
         account(8L, Role.BUYER);
-        admin.changeRoles(7L, Set.of(Role.BUYER, Role.SELLER));
+        admin.changeRoles(7L, Set.of(Role.BUYER, Role.MERCHANT));
         admin.changeRoles(8L, Set.of(Role.BUYER));
         verify(users, never()).save(any(User.class));
         verifyNoInteractions(jdbc);
@@ -119,9 +119,9 @@ class AdminServiceTest {
     }
 
     @Test void viewListsEveryRoleWithAReadableLabel() {
-        account(2L, Role.SELLER, Role.BUYER);
+        account(2L, Role.MERCHANT, Role.BUYER);
         var view = admin.setEnabled(2L, true);
-        assertEquals(java.util.List.of("BUYER", "SELLER"), view.roles());
+        assertEquals(java.util.List.of("BUYER", "MERCHANT"), view.roles());
         assertEquals("Buyer, Seller", view.rolesLabel());
     }
 

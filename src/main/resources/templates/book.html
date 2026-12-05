@@ -30,12 +30,12 @@
         </div>
 
         <div class="catalog-meta-row">
-          <span class="seller-badge" th:text="${'Seller: ' + sellerName}">Seller</span>
+          <span class="seller-badge" th:text="${'Merchant: ' + sellerName}">Merchant</span>
           <span class="stock-badge" th:classappend="${book.stock > 0 ? ' in-stock' : ' out-of-stock'}"
                 th:text="${book.stock > 0 ? 'In stock (' + book.stock + ')' : 'Out of stock'}">In stock</span>
         </div>
 
-        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','SELLER')" th:if="${canAddToCart}"
+        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')" th:if="${canAddToCart}"
               th:action="@{/buyer/cart/add}" method="post">
           <input type="hidden" name="bookId" th:value="${book.id}">
           <div class="cart-add-row">

@@ -71,7 +71,7 @@ class IdentitySecurityIT extends PostgresIT {
         // The same entity path that seller approval and the admin page use.
         int issuedAt = version(user);
         User loaded = users.findById(user.getId()).orElseThrow();
-        loaded.grantRole(Role.SELLER);
+        loaded.grantRole(Role.MERCHANT);
         users.saveAndFlush(loaded);
 
         assertEquals(issuedAt + 1, version(user));
@@ -135,7 +135,7 @@ class IdentitySecurityIT extends PostgresIT {
 
         User buyer = account();
         User seller = account();
-        seller.grantRole(Role.SELLER);
+        seller.grantRole(Role.MERCHANT);
         users.saveAndFlush(seller);
         User admin = account();
         admin.replaceRoles(java.util.EnumSet.of(Role.ADMIN));

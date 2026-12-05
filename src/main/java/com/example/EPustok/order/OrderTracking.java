@@ -17,7 +17,7 @@ public OrderTracking(JdbcTemplate jdbc,UserRepository users,ApplicationEventPubl
 private int offset(int page){if(page<0||page>1000000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);return page*20;}
 private long uid(String email){return users.findByEmailIgnoreCase(email).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED)).getId();}
 /** Each row carries "gateway", "payment_status" and "refunded_amount": all null when no payment row exists yet. */
-@PreAuthorize("hasAnyRole('BUYER','SELLER')") public List<Map<String,Object>> mine(String email,int page){long id=uid(email);return jdbc.queryForList(LIST+"WHERE o.buyer_id=? ORDER BY o.created_at DESC,o.id LIMIT 20 OFFSET ?",id,offset(page));}
+@PreAuthorize("hasAnyRole('BUYER','MERCHANT')") public List<Map<String,Object>> mine(String email,int page){long id=uid(email);return jdbc.queryForList(LIST+"WHERE o.buyer_id=? ORDER BY o.created_at DESC,o.id LIMIT 20 OFFSET ?",id,offset(page));}
 /** Admin list. Each row carries the payment columns, like mine(). */
 @PreAuthorize("hasRole('ADMIN')") public List<Map<String,Object>> all(int page){return jdbc.queryForList(LIST+"ORDER BY o.created_at DESC,o.id LIMIT 20 OFFSET ?",offset(page));}
 @PreAuthorize("hasRole('ADMIN')") public Map<String,Object> detail(UUID id){var rows=jdbc.queryForList("SELECT * FROM purchase_order WHERE id=?",id);if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);return rows.get(0);}
@@ -31,7 +31,7 @@ public enum Status { PLACED, PROCESSING, SHIPPED, DELIVERY_FAILED, DELIVERED, RE
  * and the order is not paid: a paid order is cancelled with a refund by an admin (OrderRefunds). The order row lock
  * serializes this with shipment updates.
  */
-@PreAuthorize("hasAnyRole('BUYER','SELLER')") @Transactional public void cancel(String email,UUID id){
+@PreAuthorize("hasAnyRole('BUYER','MERCHANT')") @Transactional public void cancel(String email,UUID id){
 long buyer=uid(email);
 var rows=jdbc.queryForList("SELECT status FROM purchase_order WHERE id=? AND buyer_id=? FOR UPDATE",id,buyer);
 if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);

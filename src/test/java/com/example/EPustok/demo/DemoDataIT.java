@@ -77,11 +77,11 @@ class DemoDataIT {
         System.out.println("Demo seed row counts: " + tableCounts());
         assertEquals(15, count("SELECT COUNT(*) FROM identity_users"));
         assertEquals(1, count("SELECT COUNT(*) FROM identity_user_roles WHERE role_name='ADMIN'"));
-        assertEquals(4, count("SELECT COUNT(*) FROM identity_user_roles WHERE role_name='SELLER'"));
+        assertEquals(4, count("SELECT COUNT(*) FROM identity_user_roles WHERE role_name='MERCHANT'"));
         assertEquals(14, count("SELECT COUNT(*) FROM identity_user_roles WHERE role_name='BUYER'"));
         assertNone("the admin holds no other role; every other account is a buyer",
                 "SELECT u.id FROM identity_users u WHERE (SELECT string_agg(r.role_name, ',' ORDER BY r.role_name) "
-                        + "FROM identity_user_roles r WHERE r.user_id=u.id) NOT IN ('ADMIN','BUYER','BUYER,SELLER') "
+                        + "FROM identity_user_roles r WHERE r.user_id=u.id) NOT IN ('ADMIN','BUYER','BUYER,MERCHANT') "
                         + "OR NOT EXISTS(SELECT 1 FROM identity_user_roles r WHERE r.user_id=u.id)");
         assertEquals(1, count("SELECT COUNT(*) FROM identity_users WHERE NOT enabled"));
         assertEquals(4, count("SELECT COUNT(*) FROM seller_profile WHERE status='APPROVED'"));

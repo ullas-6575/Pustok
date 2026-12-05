@@ -16,6 +16,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,18 +41,27 @@ public class CatalogController {
     private final SellerProfiles profiles;
     private final ResellListings resellListings;
     private final UserRepository users;
+    private final BookImageService bookImages;
 
+    @Autowired
     public CatalogController(
             Books books,
             Categories categories,
             SellerProfiles profiles,
             ResellListings resellListings,
-            UserRepository users) {
+            UserRepository users,
+            BookImageService bookImages) {
         this.books = books;
         this.categories = categories;
         this.profiles = profiles;
         this.resellListings = resellListings;
         this.users = users;
+        this.bookImages = bookImages;
+    }
+
+    CatalogController(Books books, Categories categories, SellerProfiles profiles, ResellListings resellListings,
+            UserRepository users) {
+        this(books, categories, profiles, resellListings, users, null);
     }
 
     @GetMapping("/catalog")
@@ -123,6 +133,8 @@ public class CatalogController {
 
         model.addAttribute("orderedListingIds", orderedListingIds);
         model.addAttribute("books", bookPage.getContent());
+        model.addAttribute("bookImageIds", bookImages == null ? Set.of()
+                : bookImages.imageBookIds(bookPage.getContent().stream().map(Book::getId).filter(java.util.Objects::nonNull).toList()));
         model.addAttribute("currentPage", navPage.getNumber());
         model.addAttribute("totalPages", navPage.getTotalPages());
         model.addAttribute("hasPrevious", navPage.hasPrevious());
@@ -227,6 +239,6 @@ public class CatalogController {
 
     private static boolean canUseCart(Authentication authentication) {
         return authentication.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_BUYER".equals(a.getAuthority()) || "ROLE_SELLER".equals(a.getAuthority()));
+                .anyMatch(a -> "ROLE_BUYER".equals(a.getAuthority()) || "ROLE_MERCHANT".equals(a.getAuthority()));
     }
 }

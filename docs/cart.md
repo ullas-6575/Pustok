@@ -1,6 +1,6 @@
 # Shopping cart
 
-Accounts with BUYER or SELLER open `/buyer/cart`. Books are added from the home page, the catalog or a book's page;
+Accounts with BUYER or MERCHANT open `/buyer/cart`. Books are added from the home page, the catalog or a book's page;
 used books that are for sale are added from the catalog.
 
 - New books: adding again raises the quantity. At most `order.max-quantity-per-line` (default 20) copies of one book,

@@ -39,8 +39,8 @@ public class AdminService {
     }
 
     /**
-     * Sets the roles of a non-admin account to the requested set. BUYER always stays, SELLER can only be removed here
-     * (it is granted by approving a seller application) and ADMIN is never assigned by the application. Any change
+     * Sets the roles of a non-admin account to the requested set. BUYER always stays, MERCHANT can only be removed here
+     * (it is granted by approving a merchant application) and ADMIN is never assigned by the application. Any change
      * raises the account's token version in the database (V21), which ends its existing logins.
      */
     @Transactional
@@ -51,13 +51,14 @@ public class AdminService {
                 .collect(Collectors.toCollection(() -> EnumSet.noneOf(Role.class)));
         if (requested.contains(Role.ADMIN)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Admin accounts require controlled provisioning");
         if (!requested.contains(Role.BUYER)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Every account keeps the buyer role");
-        if (requested.contains(Role.SELLER) && !user.hasRole(Role.SELLER)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use seller application approval");
+        if (requested.contains(Role.MERCHANT) && !user.hasRole(Role.MERCHANT)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use merchant application approval");
         if (user.getRoles().equals(requested)) return view(user);
-        boolean demotingSeller = user.hasRole(Role.SELLER) && !requested.contains(Role.SELLER);
+        boolean demotingMerchant = user.hasRole(Role.MERCHANT) && !requested.contains(Role.MERCHANT);
         user.replaceRoles(requested);
-        if (demotingSeller) {
+        if (demotingMerchant) {
             // Without this the seller profile stays APPROVED and the account is stuck: MarketService.apply only accepts REJECTED.
             jdbc.update("update seller_profile set status = 'REJECTED', version = version + 1 where id = ? and status = 'APPROVED'", id);
+            jdbc.update("update marketplace_resell_listings set status = 'CLOSED' where user_id = ? and listing_type = 'RESELL' and status = 'AVAILABLE'", id);
         }
         return view(users.save(user));
     }

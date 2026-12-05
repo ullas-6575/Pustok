@@ -15,7 +15,7 @@ var users=mock(UserRepository.class);var profiles=mock(SellerProfiles.class);var
 var user=new User("Buyer","buyer@example.com","hash");var profile=new SellerProfile(1L,"Shop","0123","Dhaka");
 when(users.findById(1L)).thenReturn(Optional.of(user));when(profiles.findById(1L)).thenReturn(Optional.of(profile));
 var service=new MarketService(users,profiles,listings,mock(ExchangeOffers.class), mock(ApplicationEventPublisher.class));service.decide(1,true);
-assertEquals(java.util.EnumSet.of(Role.BUYER,Role.SELLER),user.getRoles());assertEquals("APPROVED",profile.getStatus());
+assertEquals(java.util.EnumSet.of(Role.BUYER,Role.MERCHANT),user.getRoles());assertEquals("APPROVED",profile.getStatus());
 assertThrows(org.springframework.web.server.ResponseStatusException.class,()->service.decide(1,false));
 }
 @Test void rejectionKeepsBuyerAccess(){
@@ -38,7 +38,7 @@ private static <T> T withId(T target, String field, long id) {
 
 private static User user(long id, String email, String role) {
     User u = withId(new User("U", email, "hash"), "id", id);
-    if (role.equals("SELLER")) u.grantRole(Role.SELLER);
+    if (role.equals("MERCHANT")) u.grantRole(Role.MERCHANT);
     if (role.equals("ADMIN")) u.replaceRoles(java.util.EnumSet.of(Role.ADMIN));
     return u;
 }
@@ -53,7 +53,7 @@ private record Fixture(UserRepository users, SellerProfiles profiles, ResellList
 private Fixture fixture(ResellListing listing) {
     var users = mock(UserRepository.class);
     var listings = mock(ResellListings.class);
-    when(users.findByEmailIgnoreCase("owner@example.com")).thenReturn(Optional.of(user(OWNER, "owner@example.com", "SELLER")));
+    when(users.findByEmailIgnoreCase("owner@example.com")).thenReturn(Optional.of(user(OWNER, "owner@example.com", "MERCHANT")));
     when(users.findByEmailIgnoreCase("other@example.com")).thenReturn(Optional.of(user(OTHER, "other@example.com", "BUYER")));
     when(users.findByEmailIgnoreCase("admin@example.com")).thenReturn(Optional.of(user(ADMIN, "admin@example.com", "ADMIN")));
     when(listings.findById(LISTING)).thenReturn(Optional.ofNullable(listing));
@@ -160,7 +160,7 @@ private static void assertStatus(HttpStatus expected, org.junit.jupiter.api.func
 
 // ---- only an account that is a buyer and nothing else may be approved ----
 @Test void approvingAnAccountThatIsNotAPlainBuyerIsRefused(){
-for(var roles:java.util.List.of(java.util.EnumSet.of(Role.BUYER,Role.SELLER),java.util.EnumSet.of(Role.ADMIN))){
+for(var roles:java.util.List.of(java.util.EnumSet.of(Role.BUYER,Role.MERCHANT),java.util.EnumSet.of(Role.ADMIN))){
 var users=mock(UserRepository.class);var profiles=mock(SellerProfiles.class);var user=new User("U","u@example.com","hash");user.replaceRoles(roles);
 when(users.findById(1L)).thenReturn(Optional.of(user));when(profiles.findById(1L)).thenReturn(Optional.of(new SellerProfile(1L,"Shop","0123","Dhaka")));
 var service=new MarketService(users,profiles,mock(ResellListings.class),mock(ExchangeOffers.class),mock(ApplicationEventPublisher.class));

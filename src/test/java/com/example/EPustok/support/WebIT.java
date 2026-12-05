@@ -26,7 +26,7 @@ import org.springframework.web.context.WebApplicationContext;
  */
 public abstract class WebIT extends PostgresIT {
 
-    /** A stored account; role is the kind of account (BUYER, SELLER or ADMIN), see {@link #rolesOf}. */
+    /** A stored account; role is the kind of account (BUYER, MERCHANT or ADMIN), see {@link #rolesOf}. */
     public record Person(long id, String email, String name, String role) {}
 
     @Autowired protected WebApplicationContext context;
@@ -59,7 +59,7 @@ public abstract class WebIT extends PostgresIT {
 
     /** The roles an account of this kind holds: a seller is a buyer too. */
     protected static String[] rolesOf(String kind) {
-        return kind.equals("SELLER") ? new String[] {"BUYER", "SELLER"} : new String[] {kind};
+        return kind.equals("MERCHANT") ? new String[] {"BUYER", "MERCHANT"} : new String[] {kind};
     }
 
     protected Person buyer() {
@@ -71,7 +71,7 @@ public abstract class WebIT extends PostgresIT {
     }
 
     protected Person seller() {
-        Person seller = person("SELLER");
+        Person seller = person("MERCHANT");
         jdbc.update("INSERT INTO seller_profile(id,shop_name,phone,address,status) VALUES (?,?,'01234567890','Dhaka','APPROVED')",
                 seller.id(), unique("shop"));
         return seller;

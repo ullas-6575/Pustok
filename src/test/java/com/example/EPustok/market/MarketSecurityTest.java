@@ -47,12 +47,13 @@ class MarketSecurityTest {
         @Bean SellerProfiles profiles() { return mock(SellerProfiles.class); }
         @Bean Categories categories() { return mock(Categories.class); }
         @Bean Books books() { return mock(Books.class); }
+        @Bean BookImageService bookImages() { return mock(BookImageService.class); }
         @Bean ResellListings resellListings() { return mock(ResellListings.class); }
         @Bean ExchangeOffers exchangeOffers() { return mock(ExchangeOffers.class); }
         @Bean MarketService marketService(UserRepository users, SellerProfiles profiles, ResellListings listings, ExchangeOffers offers) { return new MarketService(users, profiles, listings, offers, mock(ApplicationEventPublisher.class)); }
-        @Bean MarketController marketController(SellerProfiles profiles, Categories categories, Books books, UserRepository users, MarketService service) {
+        @Bean MarketController marketController(SellerProfiles profiles, Categories categories, Books books, UserRepository users, MarketService service, BookImageService bookImages) {
             return new MarketController(profiles, categories, books, users, service,
-                    org.mockito.Mockito.mock(com.example.EPustok.identity.AuthRateLimiter.class));
+                    org.mockito.Mockito.mock(com.example.EPustok.identity.AuthRateLimiter.class), bookImages);
         }
     }
 
@@ -66,7 +67,7 @@ class MarketSecurityTest {
 
     private static User user(long id, String role, String email) throws Exception {
         User user = new User(role, email, "hash");
-        if (role.equals("SELLER")) user.grantRole(com.example.EPustok.identity.Role.SELLER);
+        if (role.equals("MERCHANT")) user.grantRole(com.example.EPustok.identity.Role.MERCHANT);
         if (role.equals("ADMIN")) user.replaceRoles(java.util.EnumSet.of(com.example.EPustok.identity.Role.ADMIN));
         var field = User.class.getDeclaredField("id");
         field.setAccessible(true);
@@ -89,9 +90,9 @@ class MarketSecurityTest {
         reset(users, profiles, categories, books);
         User admin = user(1L, "ADMIN", "admin@example.com");
         User buyer = user(2L, "BUYER", "buyer@example.com");
-        User sellerA = user(10L, "SELLER", "seller-a@example.com");
-        User sellerB = user(11L, "SELLER", "seller-b@example.com");
-        User pendingSeller = user(12L, "SELLER", "pending@example.com");
+        User sellerA = user(10L, "MERCHANT", "seller-a@example.com");
+        User sellerB = user(11L, "MERCHANT", "seller-b@example.com");
+        User pendingSeller = user(12L, "MERCHANT", "pending@example.com");
         for (User u : List.of(admin, buyer, sellerA, sellerB, pendingSeller)) {
             when(users.findByEmailIgnoreCase(u.getEmail())).thenReturn(Optional.of(u));
         }
@@ -225,9 +226,9 @@ class MarketSecurityTest {
         when(profiles.findById(13L)).thenReturn(Optional.of(application));
         mvc.perform(post("/admin/applications/13").with(csrf()).header("Authorization", bearer("admin@example.com")).param("approve", "true"))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/admin/applications"))
-                .andExpect(flash().attribute("message", "Seller application approved."));
+                .andExpect(flash().attribute("message", "Merchant application approved."));
         assertEquals("APPROVED", application.getStatus());
-        assertEquals(java.util.EnumSet.of(com.example.EPustok.identity.Role.BUYER, com.example.EPustok.identity.Role.SELLER), applicant.getRoles());
+        assertEquals(java.util.EnumSet.of(com.example.EPustok.identity.Role.BUYER, com.example.EPustok.identity.Role.MERCHANT), applicant.getRoles());
     }
 
     @Test void adminDecisionOnUnknownOrAlreadyReviewedApplicationFailsWithFlash() throws Exception {

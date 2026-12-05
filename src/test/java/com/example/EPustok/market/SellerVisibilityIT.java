@@ -21,7 +21,7 @@ class SellerVisibilityIT extends WebIT {
     @Autowired MarketService market;
 
     private void demote(Person seller) {
-        jdbc.update("DELETE FROM identity_user_roles WHERE user_id=? AND role_name='SELLER'", seller.id());
+        jdbc.update("DELETE FROM identity_user_roles WHERE user_id=? AND role_name='MERCHANT'", seller.id());
         jdbc.update("UPDATE seller_profile SET status='REJECTED' WHERE id=?", seller.id());
     }
 
@@ -116,6 +116,6 @@ class SellerVisibilityIT extends WebIT {
         assertEquals(1, stock(book));
         Person admin = admin();
         run(admin, () -> market.decide(seller.id(), true));
-        assertEquals("BUYER,SELLER", text("SELECT string_agg(role_name, ',' ORDER BY role_name) FROM identity_user_roles WHERE user_id=?", seller.id()));
+        assertEquals("BUYER,MERCHANT", text("SELECT string_agg(role_name, ',' ORDER BY role_name) FROM identity_user_roles WHERE user_id=?", seller.id()));
     }
 }

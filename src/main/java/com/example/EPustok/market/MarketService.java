@@ -13,7 +13,7 @@ import org.springframework.http.HttpStatus;
 private final UserRepository users; private final SellerProfiles profiles; private final ResellListings listings; private final ExchangeOffers offers; private final ApplicationEventPublisher events;
 public MarketService(UserRepository users,SellerProfiles profiles,ResellListings listings,ExchangeOffers offers,ApplicationEventPublisher events){this.users=users;this.profiles=profiles;this.listings=listings;this.offers=offers;this.events=events;}
 
-@PreAuthorize("hasRole('BUYER') and !hasRole('SELLER')") public void apply(String email,String shop,String phone,String address){
+@PreAuthorize("hasRole('BUYER') and !hasRole('MERCHANT')") public void apply(String email,String shop,String phone,String address){
 User user=users.findByEmailIgnoreCase(email).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
 SellerProfile old=profiles.findById(user.getId()).orElse(null);
 if(old!=null&&!old.getStatus().equals("REJECTED")) throw new ResponseStatusException(HttpStatus.CONFLICT,"Application already submitted");
@@ -32,7 +32,20 @@ SellerProfile profile=profiles.findById(id).orElseThrow(()->new ResponseStatusEx
 if(!profile.getStatus().equals("PENDING")) throw new ResponseStatusException(HttpStatus.CONFLICT,"Application already reviewed");
 User user=users.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Applicant not found"));
 if(!user.isBuyerOnly()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Applicant must be a buyer");
-profile.decide(approve);if(approve)user.grantRole(Role.SELLER);
+profile.decide(approve);if(approve)user.grantRole(Role.MERCHANT);
+}
+
+/** Normal users may list exchanges; only approved merchants may list books for resale. */
+public ResellListing createListing(String email, ResellListing listing) {
+    User owner = currentUser(email);
+    if (!owner.getId().equals(listing.getUserId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if ("RESELL".equals(listing.getListingType()) && !owner.hasRole(Role.MERCHANT)) {
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Apply for and receive merchant approval to resell books.");
+    }
+    if ("EXCHANGE".equals(listing.getListingType()) && !owner.hasRole(Role.BUYER)) {
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "A normal user account is required to list an exchange.");
+    }
+    return listings.save(listing);
 }
 
 /**
@@ -43,6 +56,8 @@ profile.decide(approve);if(approve)user.grantRole(Role.SELLER);
 public void closeResell(String email,long id){
 ResellListing listing=loadResell(email,id,true);
 boolean exchange="EXCHANGE".equals(listing.getListingType());
+if(!exchange && !currentUser(email).hasRole(Role.MERCHANT) && !currentUser(email).hasRole(Role.ADMIN))
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only a merchant may close a resell listing.");
 if(listings.closeAvailable(id,listing.getUserId())!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing is already closed");
 if(exchange) offers.rejectAllProposed(id,ExchangeState.PROPOSED,ExchangeState.REJECTED);
 }
@@ -55,6 +70,8 @@ if(exchange) offers.rejectAllProposed(id,ExchangeState.PROPOSED,ExchangeState.RE
 public void updateResell(String email,long id,String condition,BigDecimal price,String description,Long categoryId){
 ResellListing listing=loadResell(email,id,false);
 boolean resell="RESELL".equals(listing.getListingType());
+if(resell&&!currentUser(email).hasRole(Role.MERCHANT))
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only a merchant may edit a resell listing.");
 if(resell&&(price==null||price.signum()<=0)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"A resell listing needs a price above zero");
 if(resell&&price.compareTo(new BigDecimal(MarketLimits.MAX_PRICE))>0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"The price cannot be above "+MarketLimits.MAX_PRICE);
 if(resell&&categoryId==null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,MarketLimits.CATEGORY_REQUIRED);
@@ -64,6 +81,8 @@ if(listings.updateAvailable(id,listing.getUserId(),condition,resell?price:null,d
 /** Owner removes an AVAILABLE listing that is not part of an order. Admin may remove any listing. */
 public void deleteResell(String email,long id){
 ResellListing listing=loadResell(email,id,true);
+if("RESELL".equals(listing.getListingType())&&!currentUser(email).hasRole(Role.MERCHANT)&&!currentUser(email).hasRole(Role.ADMIN))
+    throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only a merchant may delete a resell listing.");
 if(listings.isInOrder(id)) throw new ResponseStatusException(HttpStatus.CONFLICT,"This listing belongs to an order and cannot be deleted");
 if(listings.deleteAvailableNotOrdered(id,listing.getUserId())!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,"Only an available listing can be deleted");
 }

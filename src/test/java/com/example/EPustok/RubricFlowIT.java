@@ -63,8 +63,8 @@ class RubricFlowIT extends WebIT {
         mvc.perform(form(applicant, "/admin/applications/{id}", applicant.id()).param("approve", "true"))
                 .andExpect(status().isForbidden());
         mvc.perform(form(admin, "/admin/applications/{id}", applicant.id()).param("approve", "true"));
-        assertEquals("BUYER,SELLER", text("SELECT string_agg(role_name, ',' ORDER BY role_name) FROM identity_user_roles WHERE user_id=?", applicant.id()));
-        Person seller = new Person(applicant.id(), applicant.email(), applicant.name(), "SELLER");
+        assertEquals("BUYER,MERCHANT", text("SELECT string_agg(role_name, ',' ORDER BY role_name) FROM identity_user_roles WHERE user_id=?", applicant.id()));
+        Person seller = new Person(applicant.id(), applicant.email(), applicant.name(), "MERCHANT");
 
         String title = unique("title");
         mvc.perform(form(seller, "/seller/books").param("title", title).param("author", "Author").param("price", "120.00")

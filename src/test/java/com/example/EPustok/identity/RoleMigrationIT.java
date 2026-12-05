@@ -15,7 +15,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Upgrades a V20 database holding accounts: V21 moves each single role into identity_user_roles. */
+/** Upgrades a V20 database, preserving accounts while moving old SELLER roles to MERCHANT. */
 class RoleMigrationIT extends PostgresIT {
 
     @Autowired JdbcConnectionDetails database;
@@ -47,7 +47,7 @@ class RoleMigrationIT extends PostgresIT {
         db.update("UPDATE identity_users SET enabled=FALSE WHERE id=?", disabled);
         db.update("UPDATE identity_users SET token_version=7 WHERE id=?", buyer);
 
-        migrate("22");
+        migrate("27");
     }
 
     @AfterEach void dropSchema() {
@@ -57,10 +57,10 @@ class RoleMigrationIT extends PostgresIT {
 
     @Test void everyAccountKeepsItsAccessAndSellersAlsoHoldBuyer() {
         assertEquals(List.of("BUYER"), roles(buyer));
-        assertEquals(List.of("BUYER", "SELLER"), roles(seller));
+        assertEquals(List.of("BUYER", "MERCHANT"), roles(seller));
         assertEquals(List.of("ADMIN"), roles(admin));
-        assertEquals(List.of("BUYER", "SELLER"), roles(disabled));
-        assertEquals(List.of("ADMIN", "BUYER", "SELLER"),
+        assertEquals(List.of("BUYER", "MERCHANT"), roles(disabled));
+        assertEquals(List.of("ADMIN", "BUYER", "MERCHANT"),
                 db.queryForList("SELECT name FROM identity_roles ORDER BY name", String.class));
         assertEquals(4, db.queryForObject("SELECT COUNT(*) FROM identity_users", Integer.class));
         assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM seller_profile WHERE status='APPROVED'", Integer.class));
@@ -81,15 +81,15 @@ class RoleMigrationIT extends PostgresIT {
     }
 
     @Test void everyRoleChangeRaisesOnlyThatAccountsTokenVersion() {
-        db.update("INSERT INTO identity_user_roles(user_id,role_name) VALUES (?,'SELLER')", buyer);
+        db.update("INSERT INTO identity_user_roles(user_id,role_name) VALUES (?,'MERCHANT')", buyer);
         assertEquals(8, version(buyer), "grant");
-        db.update("DELETE FROM identity_user_roles WHERE user_id=? AND role_name='SELLER'", buyer);
+        db.update("DELETE FROM identity_user_roles WHERE user_id=? AND role_name='MERCHANT'", buyer);
         assertEquals(9, version(buyer), "removal");
-        db.update("UPDATE identity_user_roles SET role_name='SELLER' WHERE user_id=?", buyer);
+        db.update("UPDATE identity_user_roles SET role_name='MERCHANT' WHERE user_id=?", buyer);
         assertEquals(10, version(buyer), "rewrite");
         assertEquals(0, version(seller));
         // Moving a row between accounts changes both.
-        db.update("UPDATE identity_user_roles SET user_id=? WHERE user_id=? AND role_name='SELLER'", admin, seller);
+        db.update("UPDATE identity_user_roles SET user_id=? WHERE user_id=? AND role_name='MERCHANT'", admin, seller);
         assertEquals(1, version(seller));
         assertEquals(1, version(admin));
     }

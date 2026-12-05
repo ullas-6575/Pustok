@@ -51,7 +51,7 @@ class CartCountAdviceTest {
         var cart = mock(CartService.class);
         when(cart.count("seller@example.com")).thenThrow(new NoSuchElementException("no user"));
         var seller = new UsernamePasswordAuthenticationToken("seller@example.com", "n/a",
-                List.of(new SimpleGrantedAuthority("ROLE_SELLER")));
+                List.of(new SimpleGrantedAuthority("ROLE_MERCHANT")));
 
         assertEquals(0, new CartCountAdvice(cart).cartCount(seller));
     }
