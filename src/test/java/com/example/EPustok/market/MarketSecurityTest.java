@@ -1,5 +1,6 @@
 package com.example.EPustok.market;
 
+import org.springframework.context.ApplicationEventPublisher;
 import com.example.EPustok.identity.JwtService;
 import com.example.EPustok.identity.SecurityConfig;
 import com.example.EPustok.identity.User;
@@ -48,9 +49,10 @@ class MarketSecurityTest {
         @Bean Books books() { return mock(Books.class); }
         @Bean ResellListings resellListings() { return mock(ResellListings.class); }
         @Bean ExchangeOffers exchangeOffers() { return mock(ExchangeOffers.class); }
-        @Bean MarketService marketService(UserRepository users, SellerProfiles profiles, ResellListings listings, ExchangeOffers offers) { return new MarketService(users, profiles, listings, offers); }
+        @Bean MarketService marketService(UserRepository users, SellerProfiles profiles, ResellListings listings, ExchangeOffers offers) { return new MarketService(users, profiles, listings, offers, mock(ApplicationEventPublisher.class)); }
         @Bean MarketController marketController(SellerProfiles profiles, Categories categories, Books books, UserRepository users, MarketService service) {
-            return new MarketController(profiles, categories, books, users, service);
+            return new MarketController(profiles, categories, books, users, service,
+                    org.mockito.Mockito.mock(com.example.EPustok.identity.AuthRateLimiter.class));
         }
     }
 
@@ -64,7 +66,8 @@ class MarketSecurityTest {
 
     private static User user(long id, String role, String email) throws Exception {
         User user = new User(role, email, "hash");
-        if (!role.equals("BUYER")) user.assignRole(com.example.EPustok.identity.Role.valueOf(role));
+        if (role.equals("SELLER")) user.grantRole(com.example.EPustok.identity.Role.SELLER);
+        if (role.equals("ADMIN")) user.replaceRoles(java.util.EnumSet.of(com.example.EPustok.identity.Role.ADMIN));
         var field = User.class.getDeclaredField("id");
         field.setAccessible(true);
         field.set(user, id);
@@ -132,6 +135,16 @@ class MarketSecurityTest {
         verify(categories, never()).deleteById(any());
     }
 
+    /** A book added between the check and the delete trips the foreign key: same message, no server error. */
+    @Test void categoryDeleteRacingABookInsertIsFlashed() throws Exception {
+        when(categories.existsById(7L)).thenReturn(true);
+        when(books.existsByCategoryId(7L)).thenReturn(false);
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("fk")).when(categories).deleteById(7L);
+        mvc.perform(post("/admin/categories/7/delete").with(csrf()).header("Authorization", bearer("admin@example.com")))
+                .andExpect(status().isFound()).andExpect(redirectedUrl("/admin/categories"))
+                .andExpect(flash().attribute("error", "Category contains books"));
+    }
+
     /** MKT-5: deleting a category that does not exist is flashed as not found, not a raw 404 page. */
     @Test void deletingMissingCategoryIsFlashedNotFound() throws Exception {
         when(categories.existsById(99L)).thenReturn(false);
@@ -172,7 +185,7 @@ class MarketSecurityTest {
     }
 
     @Test void approvedSellerCanEditOwnBookButNotAnotherSellersBook() throws Exception {
-        mvc.perform(post("/seller/books").with(csrf()).param("id", "100").header("Authorization", bearer("seller-a@example.com"))
+        mvc.perform(post("/seller/books").with(csrf()).param("id", "100").param("version", "0").header("Authorization", bearer("seller-a@example.com"))
                         .param("title", "New title").param("author", "A").param("price", "12.00").param("stock", "4").param("categoryId", "5"))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/seller/books"));
         verify(books).save(any(Book.class));
@@ -214,7 +227,7 @@ class MarketSecurityTest {
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/admin/applications"))
                 .andExpect(flash().attribute("message", "Seller application approved."));
         assertEquals("APPROVED", application.getStatus());
-        assertEquals("SELLER", applicant.getRole());
+        assertEquals(java.util.EnumSet.of(com.example.EPustok.identity.Role.BUYER, com.example.EPustok.identity.Role.SELLER), applicant.getRoles());
     }
 
     @Test void adminDecisionOnUnknownOrAlreadyReviewedApplicationFailsWithFlash() throws Exception {

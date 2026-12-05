@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Something went wrong | Pustok</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}">
+  <link rel="stylesheet" th:href="@{/css/base.css}">
+</head>
+<body>
+<!-- Standalone on purpose: no navigation, no database access and no exception details. Only the status code is shown. -->
+<main th:with="code=${status != null ? status : 500}">
+  <section class="empty-state" th:switch="${code}">
+    <p th:text="${'Error ' + code}">Error</p>
+    <th:block th:case="403">
+      <h1>You do not have access to this page</h1>
+      <p>Your account is not allowed to do this.</p>
+    </th:block>
+    <th:block th:case="404">
+      <h1>Page not found</h1>
+      <p>The page or item you asked for does not exist or is no longer available.</p>
+    </th:block>
+    <th:block th:case="409">
+      <h1>That could not be completed</h1>
+      <p>Something changed while you were working. Go back, reload the page and try again.</p>
+    </th:block>
+    <th:block th:case="*">
+      <h1 th:text="${code >= 500 ? 'Something went wrong' : 'The request could not be completed'}">Something went wrong</h1>
+      <p th:text="${code >= 500 ? 'An unexpected error occurred on our side. Please try again in a moment.' : 'Check the link or the details you entered and try again.'}">Please try again.</p>
+    </th:block>
+    <p><a class="btn" th:href="@{/}">Go to the home page</a></p>
+    <p><a th:href="@{/catalog}">Browse the catalog</a></p>
+  </section>
+</main>
+</body>
+</html>

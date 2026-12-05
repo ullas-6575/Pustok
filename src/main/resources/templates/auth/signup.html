@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Create account | Pustok</title><link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/auth.css}"></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Create account | Pustok</title><link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}"><link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/auth.css}"></head>
 <body><th:block th:replace="~{fragments/nav :: site-header(active='signup')}"></th:block><main class="card"><a class="brand" th:href="@{/}">Pustok</a><h1>Create your account</h1><p class="muted">Enter your details to set up an account.</p>
 <form th:action="@{/signup}" th:object="${form}" method="post">
 <div class="notice error" role="alert" th:if="${#fields.hasGlobalErrors()}" th:errors="*{global}"></div>

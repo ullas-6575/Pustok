@@ -1,1 +1,85 @@
-<!doctype html><html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order details | Pustok</title><link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" href="/css/cart.css"><link rel="stylesheet" href="/css/checkout.css"><link rel="stylesheet" href="/css/workspace.css"></head><body class="cart-page"><th:block th:replace="~{fragments/nav :: site-header(active='')}"></th:block><main class="cart-shell"><a class="back-link" th:href="${adminView == true ? '/admin/orders' : '/buyer/orders'}">All orders</a><section class="confirmation"><p class="notice" role="alert" th:if="${message}" th:text="${message}"></p><h1 th:text="${adminView == true ? 'Order details' : 'Your order'}"></h1><p th:if="${paymentNotice}" th:text="${paymentNotice}"></p><p class="order-id" th:text="${'Order: ' + order['id']}"></p><div class="confirmation-grid"><div><h2>Deliver to</h2><strong th:text="${order['recipient_name']}"></strong><p th:text="${order['phone']}"></p><p class="address" th:text="${order['address']}"></p></div><div><h2>Order status</h2><span class="status-badge" th:text="${order['status']}"></span><p th:if="${paymentLabel}" th:text="${paymentLabel}"></p><form th:if="${adminView != true and order['status'] == 'PLACED' and (payment == null or payment.status().name() == 'FAILED')}" th:action="@{/buyer/orders/{id}/pay(id=${order['id']})}" method="post"><label for="gateway">Payment method</label><select id="gateway" name="gateway"><option value="COD">Cash on delivery</option><option value="MOCK" th:if="${mockPaymentsEnabled}">Test card</option><option value="BKASH">bKash (sandbox)</option><option value="NAGAD">Nagad (sandbox)</option></select><label for="retryTestCard" th:if="${mockPaymentsEnabled}">Test card number (optional)</label><input id="retryTestCard" name="testCard" autocomplete="off" maxlength="50" placeholder="Optional" th:if="${mockPaymentsEnabled}"><input type="hidden" name="idempotencyKey" th:value="${payKey}"><button class="btn btn-secondary btn-sm" type="submit" th:text="${payment == null ? 'Pay now' : 'Retry payment'}">Retry payment</button></form><p class="availability-note">Order status moves from placed to processing, then shipped and delivered.</p><form th:if="${adminView != true and order['status'] == 'PLACED'}" th:action="@{/buyer/orders/{id}/cancel(id=${order['id']})}" method="post" onsubmit="return confirm('Cancel this order? Stock will be restored.')"><button class="btn btn-secondary btn-sm" type="submit">Cancel order</button></form><form th:if="${adminView == true and (order['status'] == 'PLACED' or order['status'] == 'PROCESSING' or order['status'] == 'SHIPPED')}" th:action="@{/admin/orders/{id}/status(id=${order['id']})}" method="post" th:onsubmit="${order['status'] == 'SHIPPED'} ? 'return confirm(`Mark this order as delivered? This cannot be undone.`)' : ''"><label for="status">Next status</label><select id="status" name="status"><option th:if="${order['status'] == 'PLACED'}" value="PROCESSING">Processing</option><option th:if="${order['status'] == 'PROCESSING'}" value="SHIPPED">Shipped</option><option th:if="${order['status'] == 'SHIPPED'}" value="DELIVERED">Delivered</option></select><button class="btn btn-secondary btn-sm" type="submit" th:aria-label="${'Update status for order ' + order['id']}">Update status</button></form></div></div><div class="checkout-line" th:each="item : ${items}"><div><strong th:text="${item['title']}"></strong><small th:text="${'Quantity: ' + item['quantity']}"></small><small th:text="${'Shipment: ' + #strings.capitalize(#strings.toLowerCase(item['shipment_status']))}"></small><form th:if="${adminView == true and (item['shipment_status'] == 'PLACED' or item['shipment_status'] == 'PROCESSING' or item['shipment_status'] == 'SHIPPED')}" th:action="@{/admin/orders/{id}/shipments/{seller}/status(id=${order['id']},seller=${item['seller_id']})}" method="post" th:onsubmit="${item['shipment_status'] == 'SHIPPED'} ? 'return confirm(`Mark this shipment as delivered? This cannot be undone.`)' : ''"><input type="hidden" name="status" th:value="${item['shipment_status'] == 'PLACED' ? 'PROCESSING' : (item['shipment_status'] == 'PROCESSING' ? 'SHIPPED' : 'DELIVERED')}"><button class="btn btn-secondary btn-sm" type="submit" th:aria-label="${'Update shipment status for ' + item['title'] + ' (seller ' + item['seller_id'] + ')'}">Update shipment status</button></form></div><span th:text="${'BDT ' + item['subtotal']}"></span></div><div class="summary-total"><span>Total</span><strong th:text="${'BDT ' + order['total']}"></strong></div><a class="btn btn-block" href="/">Continue browsing</a></section></main><th:block th:replace="~{fragments/nav :: site-footer}"></th:block></body></html>
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Order details | Pustok</title><link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}"><link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" href="/css/cart.css"><link rel="stylesheet" href="/css/checkout.css"><link rel="stylesheet" href="/css/workspace.css"></head>
+<body class="cart-page">
+<th:block th:replace="~{fragments/nav :: site-header(active='')}"></th:block>
+<main class="cart-shell">
+<a class="back-link" th:href="${adminView == true ? '/admin/orders' : '/buyer/orders'}">All orders</a>
+<section class="confirmation">
+<p class="notice" role="alert" th:if="${message}" th:text="${message}"></p>
+<h1 th:text="${adminView == true ? 'Order details' : 'Your order'}"></h1>
+<p th:if="${paymentNotice}" th:text="${paymentNotice}"></p>
+<p class="order-id" th:text="${'Order: ' + order['id']}"></p>
+<div class="confirmation-grid">
+<div><h2>Deliver to</h2><strong th:text="${order['recipient_name']}"></strong><p th:text="${order['phone']}"></p><p class="address" th:text="${order['address']}"></p></div>
+<div>
+<h2>Order status</h2>
+<span class="status-badge" th:text="${#strings.replace(order['status'],'_',' ')}"></span>
+<p th:if="${paymentLabel}" th:text="${paymentLabel}"></p>
+<p th:if="${adminView == true}" th:text="${'Payment state: ' + (payment == null ? 'not recorded' : payment.status().name())}"></p>
+<p class="availability-note" th:if="${adminView != true and payment != null and payment.status().name() == 'COMPLETED'}">This order is paid. Only an admin can cancel it with a refund, or refund a shipment.</p>
+<p th:if="${continuePayment != null and adminView != true}"><a class="btn btn-sm" th:href="@{${continuePayment}}">Continue to simulated payment</a></p>
+
+<form th:if="${adminView != true and actions.canPay()}" th:action="@{/buyer/orders/{id}/pay(id=${order['id']})}" method="post">
+<label for="gateway">Payment method</label>
+<select id="gateway" name="gateway"><option value="COD">Cash on delivery</option><option value="MOCK" th:if="${mockPaymentsEnabled}">Test card</option><option value="BKASH" th:if="${bkashEnabled}">bKash (sandbox)</option><option value="NAGAD" th:if="${nagadEnabled}">Nagad (sandbox)</option></select>
+<label for="retryTestCard" th:if="${mockPaymentsEnabled}">Test card number (optional)</label><input id="retryTestCard" name="testCard" autocomplete="off" maxlength="50" placeholder="Optional" th:if="${mockPaymentsEnabled}">
+<input type="hidden" name="idempotencyKey" th:value="${payKey}">
+<button class="btn btn-secondary btn-sm" type="submit" th:text="${payment == null ? 'Pay now' : 'Retry payment'}">Retry payment</button>
+</form>
+<p class="availability-note" th:if="${adminView != true and order['status'] == 'PLACED' and payment != null and payment.gateway() != 'COD' and payment.status().name() != 'COMPLETED'}">Online orders that stay unpaid are cancelled automatically.</p>
+<p class="availability-note">Order status moves from placed to processing, then shipped and delivered. A parcel that cannot be delivered is marked as failed, then returned.</p>
+<form th:if="${adminView != true and actions.buyerCanCancel()}" th:action="@{/buyer/orders/{id}/cancel(id=${order['id']})}" method="post" data-confirm="Cancel this order? Stock will be restored."><button class="btn btn-secondary btn-sm" type="submit">Cancel order</button></form>
+
+<th:block th:if="${adminView == true}">
+<form th:if="${actions.canSettlePayment()}" th:action="@{/admin/orders/{id}/payment/confirm(id=${order['id']})}" method="post" data-confirm="Confirm that this payment was received? This cannot be undone."><input type="hidden" name="attempt" th:value="${payment.version()}"><button class="btn btn-sm" type="submit">Confirm payment</button></form>
+<form th:if="${actions.canSettlePayment()}" th:action="@{/admin/orders/{id}/payment/fail(id=${order['id']})}" method="post" data-confirm="Mark this payment as failed?"><input type="hidden" name="attempt" th:value="${payment.version()}"><button class="btn btn-secondary btn-sm" type="submit">Mark payment failed</button></form>
+<form th:if="${actions.nextStatus() != null}" th:action="@{/admin/orders/{id}/status(id=${order['id']})}" method="post" th:data-confirm="${actions.nextStatus() == 'DELIVERED'} ? 'Mark this order as delivered? This cannot be undone.' : (${actions.nextStatus() == 'RETURNED'} ? 'Confirm that these parcels are back with their sellers? Stock will be restored.' : null)">
+<label for="status">Next status</label>
+<select id="status" name="status"><option th:value="${actions.nextStatus()}" th:text="${#strings.capitalize(#strings.toLowerCase(#strings.replace(actions.nextStatus(),'_',' ')))}"></option></select>
+<button class="btn btn-secondary btn-sm" type="submit" th:aria-label="${'Update status for order ' + order['id']}">Update status</button>
+</form>
+<form th:if="${actions.adminCanCancel()}" th:action="@{/admin/orders/{id}/cancel(id=${order['id']})}" method="post" data-confirm="Cancel this unpaid order? Stock will be restored and used-book listings reopened."><button class="btn btn-danger btn-sm" type="submit">Cancel unpaid order</button></form>
+<form th:if="${actions.canCancelAndRefund()}" th:action="@{/admin/orders/{id}/refund(id=${order['id']})}" method="post" data-confirm="Cancel this paid order and record a refund? Stock will be restored and used-book listings reopened. This cannot be undone.">
+<label for="refundReason">Refund reason (shown to the buyer and sellers)</label><input id="refundReason" name="reason" maxlength="500" required>
+<button class="btn btn-danger btn-sm" type="submit">Cancel and refund order</button></form>
+</th:block>
+</div>
+</div>
+<div class="checkout-line" th:each="item : ${items}">
+<div><strong th:text="${item['title']}"></strong><small th:text="${'Quantity: ' + item['quantity']}"></small><small th:text="${'Shipment: ' + #strings.capitalize(#strings.toLowerCase(#strings.replace(item['shipment_status'],'_',' ')))}"></small>
+<small th:if="${adminView == true and item['commission_amount'] != null}" th:text="${'Resale commission (' + item['commission_rate'] + '%): BDT ' + item['commission_amount'] + (item['commission_reversed_at'] != null ? ' (reversed: not due)' : '')}"></small>
+</div>
+<span th:text="${'BDT ' + item['subtotal']}"></span>
+</div>
+<p class="availability-note" th:if="${adminView == true and commissionTotal != null}" th:text="${'Resale commission on this order: BDT ' + commissionTotal + '. It is part of the total, not added to it.'}"></p>
+<p class="availability-note" th:if="${adminView == true and commissionReversed != null}" th:text="${'Resale commission reversed (cancelled, returned or refunded): BDT ' + commissionReversed + '.'}"></p>
+<div class="summary-total"><span>Total</span><strong th:text="${'BDT ' + order['total']}"></strong></div>
+<section class="shipments" th:if="${shipments != null and !#lists.isEmpty(shipments)}" aria-labelledby="shipments-title">
+<h2 id="shipments-title">Shipments and refunds</h2>
+<div class="checkout-line" th:each="s : ${shipments}" th:with="state=${s['status']}">
+<div>
+<strong th:text="${s['titles']}"></strong>
+<small th:text="${'Status: ' + #strings.capitalize(#strings.toLowerCase(#strings.replace(state,'_',' ')))}"></small>
+<small th:if="${s['delivery_failed_at'] != null}" th:text="${'Delivery failed on ' + @displayTime.dateTime(s['delivery_failed_at']) + (s['delivery_failure_reason'] != null ? ': ' + s['delivery_failure_reason'] : '')}"></small>
+<small th:if="${s['returned_at'] != null}" th:text="${'Returned to the seller on ' + @displayTime.dateTime(s['returned_at'])}"></small>
+<th:block th:if="${s['refund_amount'] != null}">
+<small th:text="${'Refunded BDT ' + s['refund_amount'] + ' on ' + @displayTime.dateTime(s['refunded_at']) + (s['refund_method'] == 'MANUAL' ? ' (returned outside Pustok)' : ' (simulated gateway, no real money)')}"></small>
+<small th:text="${'Refund reason: ' + s['refund_reason']}"></small>
+<small th:if="${adminView == true}" th:text="${'Recorded by ' + s['refunded_by'] + (s['refund_reference'] != null ? ' | Gateway reference ' + s['refund_reference'] : '')}"></small>
+</th:block>
+<th:block th:if="${adminView == true}">
+<form th:if="${actions.shipmentNext()[s['status']] != null}" th:action="@{/admin/orders/{id}/shipments/{seller}/status(id=${order['id']},seller=${s['seller_id']})}" method="post" th:data-confirm="${state == 'SHIPPED'} ? 'Mark this shipment as delivered? This cannot be undone.' : (${state == 'DELIVERY_FAILED'} ? 'Confirm that this parcel is back with the seller? Its stock will be restored.' : null)"><input type="hidden" name="status" th:value="${actions.shipmentNext()[s['status']]}"><button class="btn btn-secondary btn-sm" type="submit" th:aria-label="${'Update shipment status for ' + s['titles'] + ' (seller ' + s['seller_id'] + ')'}">Update shipment status</button></form>
+<form th:if="${actions.deliveryFailable().contains(state)}" th:action="@{/admin/orders/{id}/shipments/{seller}/status(id=${order['id']},seller=${s['seller_id']})}" method="post" data-confirm="Record that this parcel could not be delivered? This cannot be undone."><input type="hidden" name="status" value="DELIVERY_FAILED"><label th:for="${'failure-' + s['seller_id']}">What happened (optional)</label><input th:id="${'failure-' + s['seller_id']}" name="reason" maxlength="500"><button class="btn btn-secondary btn-sm" type="submit">Mark delivery failed</button></form>
+<form th:if="${s['refund_amount'] == null and actions.refundable().contains(state)}" th:action="@{/admin/orders/{id}/shipments/{seller}/refund(id=${order['id']},seller=${s['seller_id']})}" method="post" data-confirm="Record a refund for this shipment? This cannot be undone."><input type="hidden" name="seen" th:value="${state}"><label th:for="${'refund-' + s['seller_id']}">Refund reason (shown to the buyer and seller)</label><input th:id="${'refund-' + s['seller_id']}" name="reason" maxlength="500" required><button class="btn btn-danger btn-sm" type="submit" th:text="${state == 'PLACED' or state == 'PROCESSING' ? 'Cancel and refund shipment' : 'Refund shipment'}">Refund shipment</button></form>
+</th:block>
+</div>
+<span th:text="${'BDT ' + s['amount']}"></span>
+</div>
+</section>
+<a class="btn btn-block" href="/">Continue browsing</a>
+</section>
+</main>
+<th:block th:replace="~{fragments/nav :: site-footer}"></th:block>
+</body>
+</html>

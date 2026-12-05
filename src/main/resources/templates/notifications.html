@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Notifications | Pustok</title>
+  <link rel="icon" type="image/svg+xml" th:href="@{/images/favicon.svg}">
+  <link rel="stylesheet" th:href="@{/css/base.css}"><link rel="stylesheet" th:href="@{/css/workspace.css}">
+</head>
+<body class="workspace-page">
+<th:block th:replace="~{fragments/nav :: site-header(active='notifications')}"></th:block>
+
+<main class="workspace-shell">
+  <div class="workspace-heading">
+    <h1>Notifications</h1>
+    <p>Updates about your orders, sales and exchange offers.</p>
+  </div>
+
+  <div class="workspace-content">
+    <div class="section-heading">
+      <span th:text="${notifications.unread + ' unread of ' + notifications.totalItems}"></span>
+      <form th:if="${notifications.unread > 0}" th:action="@{/notifications/read-all}" method="post">
+        <button type="submit" class="btn-secondary btn-sm">Mark all as read</button>
+      </form>
+    </div>
+
+    <div class="empty-state" th:if="${#lists.isEmpty(notifications.items)}">
+      <p th:text="${notifications.totalItems == 0 ? 'You have no notifications yet.' : 'There is nothing on this page.'}"></p>
+    </div>
+
+    <article th:each="n : ${notifications.items}">
+      <div class="listing-row">
+        <div>
+          <span class="eyebrow" th:text="${@displayTime.dateTime(n.createdAt)}"></span>
+          <span class="status-badge" th:if="${!n.read}">Unread</span>
+          <h2 class="listing-title" th:text="${n.title}"></h2>
+          <p th:text="${n.message}"></p>
+          <a th:href="@{${n.link}}" th:aria-label="${'View details: ' + n.title}">View details</a>
+        </div>
+        <div class="listing-actions" th:if="${!n.read}">
+          <form th:action="@{/notifications/{id}/read(id=${n.id})}" method="post">
+            <input type="hidden" name="page" th:value="${notifications.page}">
+            <button type="submit" class="btn-secondary btn-sm" th:aria-label="${'Mark as read: ' + n.title}">Mark as read</button>
+          </form>
+        </div>
+      </div>
+    </article>
+
+    <nav class="section-heading" aria-label="Notification pages" th:if="${notifications.totalPages > 1 or notifications.page > 0}">
+      <a th:if="${notifications.page > 0}" th:href="@{/notifications(page=${notifications.page - 1})}">Previous</a>
+      <span th:text="${'Page ' + (notifications.page + 1)}"></span>
+      <a th:if="${notifications.page + 1 < notifications.totalPages}" th:href="@{/notifications(page=${notifications.page + 1})}">Next</a>
+    </nav>
+  </div>
+</main>
+
+<th:block th:replace="~{fragments/nav :: site-footer}"></th:block>
+</body>
+</html>
