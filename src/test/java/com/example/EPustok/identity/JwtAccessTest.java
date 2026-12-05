@@ -63,7 +63,7 @@ class JwtAccessTest {
         rateLimits.clear();
         for(Role role:Role.values()) {
             User user=new User(role.name(),role.name().toLowerCase()+"@example.com",passwords.encode("correct-password"));
-            if(role==Role.SELLER) user.grantRole(role); else user.replaceRoles(EnumSet.of(role));
+            if(role==Role.MERCHANT) user.grantRole(role); else user.replaceRoles(EnumSet.of(role));
             when(users.findByEmailIgnoreCase(user.getEmail())).thenReturn(Optional.of(user));
         }
         when(users.findAll(any(org.springframework.data.domain.Pageable.class))).thenReturn(org.springframework.data.domain.Page.empty());
@@ -95,7 +95,7 @@ class JwtAccessTest {
     @Test void aSellerHoldsBuyerTooAndAPlainBuyerMayApply() throws Exception {
         String seller="Bearer "+tokens.issue("seller@example.com");
         mvc.perform(get("/api/auth/me").header("Authorization",seller)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.authorities[*].authority").value(org.hamcrest.Matchers.containsInAnyOrder("ROLE_BUYER","ROLE_SELLER")));
+                .andExpect(jsonPath("$.authorities[*].authority").value(org.hamcrest.Matchers.containsInAnyOrder("ROLE_BUYER","ROLE_MERCHANT")));
         mvc.perform(get("/buyer/probe").header("Authorization",seller)).andExpect(status().isOk());
         // No handler in this context: 404 shows the security chain let the request through.
         mvc.perform(get("/buyer/seller-application").header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isNotFound());
@@ -148,7 +148,7 @@ class JwtAccessTest {
     @Test void roleChangeTakesEffectForExistingJwt() throws Exception {
         String token=tokens.issue("buyer@example.com");
         User user=users.findByEmailIgnoreCase("buyer@example.com").orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        user.grantRole(Role.SELLER);
+        user.grantRole(Role.MERCHANT);
         mvc.perform(get("/seller/probe").header("Authorization","Bearer "+token)).andExpect(status().isOk());
         mvc.perform(get("/buyer/probe").header("Authorization","Bearer "+token)).andExpect(status().isOk());
     }

@@ -203,7 +203,7 @@ class CatalogPagingTest {
         SellerProfiles profiles = mock(SellerProfiles.class);
         when(profiles.findById(10L)).thenReturn(Optional.of(new SellerProfile(10L, "Leaf & Spine", "01700000000", "Dhaka")));
         var controller = controller(books, profiles, users, mock(ResellListings.class));
-        var seller = new UsernamePasswordAuthenticationToken("seller@example.com", "pw", List.of(new SimpleGrantedAuthority("ROLE_SELLER")));
+        var seller = new UsernamePasswordAuthenticationToken("seller@example.com", "pw", List.of(new SimpleGrantedAuthority("ROLE_MERCHANT")));
         var buyer = new UsernamePasswordAuthenticationToken("buyer@example.com", "pw", List.of(new SimpleGrantedAuthority("ROLE_BUYER")));
 
         ExtendedModelMap owner = new ExtendedModelMap();

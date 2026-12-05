@@ -23,7 +23,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /** docs/routes.md must list exactly the application's routes, with the access the security chain really enforces. */
 class RouteAccessIT extends WebIT {
 
-    private static final List<String> ROLES = List.of("BUYER", "SELLER", "ADMIN");
+    private static final List<String> ROLES = List.of("BUYER", "MERCHANT", "ADMIN");
 
     @Autowired List<RequestMappingHandlerMapping> mappings;
 

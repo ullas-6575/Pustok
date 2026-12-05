@@ -22,7 +22,7 @@ final class DemoData {
 
     record NewBook(String seller, String title, String author, String price, int stock, String category) {}
 
-    static final List<Applicant> APPROVED_SELLERS = List.of(
+    static final List<Applicant> APPROVED_MERCHANTS = List.of(
             applicant("seller1", "Farhana Rahman", "Nilkhet Book House", "12 Nilkhet Market, Dhaka"),
             applicant("seller2", "Tanvir Ahmed", "Boi Bazar", "45 Banglabazar, Dhaka"),
             applicant("seller3", "Nusrat Jahan", "Campus Textbooks", "KUET Road, Khulna"),

@@ -7,9 +7,9 @@ the Access column.
 Access values:
 
 - **Public**: no login.
-- **Signed in**: any account (BUYER, SELLER or ADMIN).
-- **BUYER**, **SELLER**, **ADMIN**, **BUYER, SELLER**: only these kinds of account. Others get 403. An approved seller
-  holds the BUYER and SELLER roles and counts as SELLER here, so a route listed as **BUYER** refuses it.
+- **Signed in**: any account (BUYER, MERCHANT or ADMIN).
+- **BUYER**, **MERCHANT**, **ADMIN**, **BUYER, MERCHANT**: only these kinds of account. Others get 403. An approved merchant
+  holds the BUYER and MERCHANT roles and counts as MERCHANT here, so a route listed as **BUYER** refuses it.
 
 Anonymous callers of a protected route are redirected to `/signin` (HTML) or get 401 (`/api/**`).
 A role grants the route, not the data: services also check ownership, and another user's record is a 404 or 403.
@@ -38,10 +38,10 @@ State-changing requests need a CSRF token. The one exception is `/api/**` called
 | GET | /catalog | Signed in | Search and filter books and community listings |
 | GET | /catalog/books/{id} | Signed in | Book details |
 | GET | /resell | Signed in | Own used-book listings and exchange offers |
-| POST | /resell | Signed in | Create a resell or exchange listing |
-| POST | /resell/{id}/edit | Signed in | Owner edits a listing |
-| POST | /resell/{id}/close | Signed in | Owner or ADMIN closes a listing |
-| POST | /resell/{id}/delete | Signed in | Owner or ADMIN deletes an unordered listing |
+| POST | /resell | Signed in | BUYER creates exchange; MERCHANT creates resell or exchange |
+| POST | /resell/{id}/edit | Signed in | Owner edits an exchange; MERCHANT edits own resale |
+| POST | /resell/{id}/close | Signed in | Owner closes exchange; MERCHANT or ADMIN closes resale |
+| POST | /resell/{id}/delete | Signed in | Owner deletes exchange; MERCHANT or ADMIN deletes unordered resale |
 | POST | /resell/{listingId}/offers | Signed in | Offer a book on another user's exchange listing |
 | POST | /exchange-offers/{offerId}/accept | Signed in | Listing owner accepts an offer |
 | POST | /exchange-offers/{offerId}/reject | Signed in | Listing owner declines an offer |
@@ -59,34 +59,34 @@ State-changing requests need a CSRF token. The one exception is `/api/**` called
 | GET | /api/notifications | Signed in | Own notifications and unread count (JSON, `?page=`) |
 | POST | /api/notifications/{id}/read | Signed in | 204; another user's id is 404 |
 | POST | /api/notifications/read-all | Signed in | Number marked (JSON) |
-| GET | /buyer | BUYER, SELLER | Account page |
-| GET | /buyer/seller-application | BUYER | Seller application and its status |
-| POST | /buyer/seller-application | BUYER | Apply to become a seller |
-| GET | /buyer/cart | BUYER, SELLER | Cart |
-| POST | /buyer/cart/add | BUYER, SELLER | Add a new book |
-| POST | /buyer/cart/resell/add | BUYER, SELLER | Add a used book |
-| POST | /buyer/cart/{bookId}/update | BUYER, SELLER | Change a quantity |
-| POST | /buyer/cart/{bookId}/remove | BUYER, SELLER | Remove a new book |
-| POST | /buyer/cart/resell/{listingId}/remove | BUYER, SELLER | Remove a used book |
-| GET | /buyer/checkout | BUYER, SELLER | Checkout form |
-| POST | /buyer/checkout | BUYER, SELLER | Place and pay an order (idempotent per request id) |
-| GET | /buyer/orders | BUYER, SELLER | Own orders |
-| GET | /buyer/orders/{id} | BUYER, SELLER | Own order detail |
-| POST | /buyer/orders/{id}/pay | BUYER, SELLER | Pay or retry payment of an own order |
-| POST | /buyer/orders/{id}/cancel | BUYER, SELLER | Cancel an own unpaid order |
-| GET | /buyer/orders/{id}/sandbox-payment | BUYER, SELLER | SIMULATED gateway page of an own pending bKash or Nagad payment |
-| POST | /buyer/orders/{id}/payment/callback | BUYER, SELLER | Signed, single-use result of the simulated gateway page |
-| GET | /seller | SELLER | Redirects to /seller/books |
-| GET | /seller/books | SELLER | Own books (approved sellers) |
-| POST | /seller/books | SELLER | Create or edit an own book |
-| POST | /seller/books/{id}/delete | SELLER | Delete an own book |
-| GET | /seller/orders | BUYER, SELLER | Own sales, with resale commission |
-| POST | /seller/orders/{id}/status | BUYER, SELLER | Move own shipment to processing or shipped; report a failed delivery (RETURNED is admin only) |
+| GET | /buyer | BUYER, MERCHANT | Account page |
+| GET | /buyer/seller-application | BUYER | Merchant application and its status |
+| POST | /buyer/seller-application | BUYER | Apply to become a merchant |
+| GET | /buyer/cart | BUYER, MERCHANT | Cart |
+| POST | /buyer/cart/add | BUYER, MERCHANT | Add a new book |
+| POST | /buyer/cart/resell/add | BUYER, MERCHANT | Add a used book |
+| POST | /buyer/cart/{bookId}/update | BUYER, MERCHANT | Change a quantity |
+| POST | /buyer/cart/{bookId}/remove | BUYER, MERCHANT | Remove a new book |
+| POST | /buyer/cart/resell/{listingId}/remove | BUYER, MERCHANT | Remove a used book |
+| GET | /buyer/checkout | BUYER, MERCHANT | Checkout form |
+| POST | /buyer/checkout | BUYER, MERCHANT | Place and pay an order (idempotent per request id) |
+| GET | /buyer/orders | BUYER, MERCHANT | Own orders |
+| GET | /buyer/orders/{id} | BUYER, MERCHANT | Own order detail |
+| POST | /buyer/orders/{id}/pay | BUYER, MERCHANT | Pay or retry payment of an own order |
+| POST | /buyer/orders/{id}/cancel | BUYER, MERCHANT | Cancel an own unpaid order |
+| GET | /buyer/orders/{id}/sandbox-payment | BUYER, MERCHANT | SIMULATED gateway page of an own pending bKash or Nagad payment |
+| POST | /buyer/orders/{id}/payment/callback | BUYER, MERCHANT | Signed, single-use result of the simulated gateway page |
+| GET | /seller | MERCHANT | Redirects to /seller/books |
+| GET | /seller/books | MERCHANT | Own books (approved merchants) |
+| POST | /seller/books | MERCHANT | Create or edit an own book |
+| POST | /seller/books/{id}/delete | MERCHANT | Delete an own book |
+| GET | /seller/orders | MERCHANT | Own sales, with resale commission |
+| POST | /seller/orders/{id}/status | MERCHANT | Move own shipment to processing or shipped; report a failed delivery (RETURNED is admin only) |
 | GET | /admin | ADMIN | Accounts |
-| POST | /admin/users/{id}/roles | ADMIN | Set an account's roles (withdraw SELLER) |
+| POST | /admin/users/{id}/roles | ADMIN | Set an account's roles (withdraw MERCHANT) |
 | POST | /admin/users/{id}/signout | ADMIN | Sign a non-admin account out on every device |
 | POST | /admin/users/{id}/enabled | ADMIN | Disable or enable an account |
-| GET | /admin/applications | ADMIN | Seller applications |
+| GET | /admin/applications | ADMIN | Merchant applications |
 | POST | /admin/applications/{id} | ADMIN | Approve or reject an application |
 | GET | /admin/categories | ADMIN | Categories |
 | POST | /admin/categories | ADMIN | Create or rename a category |

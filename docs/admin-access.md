@@ -1,7 +1,7 @@
 # Roles and first administrator
 
 Public signup creates an account that holds BUYER, even if the JSON includes a role field. Roles are stored in
-`identity_user_roles` and read on every request. Changing a role (including by approving a seller application),
+`identity_user_roles` and read on every request. Changing a role (including by approving a merchant application),
 disabling an account or a force sign-out ends that account's logins: the old token is refused and the user signs in
 again.
 
@@ -9,13 +9,13 @@ again.
 | --- | --- |
 | /admin, /admin/**, /api/admin/** | ADMIN |
 | /actuator/prometheus | ADMIN |
-| /seller/orders, /seller/orders/** | BUYER or SELLER (own sales only; a buyer sells used books) |
-| other /seller and /seller/** paths | SELLER |
-| /buyer/seller-application | BUYER who is not a SELLER |
-| other /buyer and /buyer/** paths | BUYER or SELLER |
+| /seller/orders, /seller/orders/** | MERCHANT (own sales only) |
+| other /seller and /seller/** paths | MERCHANT |
+| /buyer/seller-application | BUYER who is not a MERCHANT |
+| other /buyer and /buyer/** paths | BUYER or MERCHANT |
 | / | Any signed-in account |
 
-An account may hold several roles. An approved seller holds BUYER and SELLER. ADMIN does not include BUYER or SELLER, so
+An account may hold several roles. An approved merchant holds BUYER and MERCHANT. ADMIN does not include BUYER or MERCHANT, so
 the bootstrapped administrator cannot buy. `AdminService` also requires ADMIN by method security. Per-route access is
 listed in [routes.md](routes.md).
 
@@ -41,11 +41,11 @@ After a successful start, set `ADMIN_BOOTSTRAP_ENABLED=false` and remove `ADMIN_
 The accounts page lists 50 accounts per page. For a non-admin account an administrator can, after a confirmation
 question:
 
-- remove the SELLER role (the seller profile becomes REJECTED, so the account may apply again);
+- remove the MERCHANT role (the seller profile becomes REJECTED, so the account may apply again);
 - force a sign-out on all devices;
 - disable the account. Enabling it again asks no question and does not revive old logins.
 
-SELLER is granted only by approving an application at /admin/applications. Admin accounts cannot be changed through
+MERCHANT is granted only by approving an application at /admin/applications. Admin accounts cannot be changed through
 these pages or the API. The page also has the administrator's own "Sign out of all my devices" button.
 
 | API | Body |
@@ -56,7 +56,7 @@ these pages or the API. The page also has the administrator's own "Sign out of a
 | PATCH /api/admin/users/{id}/enabled | `{"enabled":false}` |
 
 Send an admin Bearer token, or the admin cookie plus CSRF. Missing credentials give 401, another role 403. Admin targets
-are refused (409), and so are requests to assign ADMIN, or SELLER to an account without it (400).
+are refused (409), and so are requests to assign ADMIN, or MERCHANT to an account without it (400).
 
 ## Tests
 

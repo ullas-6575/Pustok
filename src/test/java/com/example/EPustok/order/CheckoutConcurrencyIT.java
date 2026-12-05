@@ -100,7 +100,7 @@ class CheckoutConcurrencyIT extends PostgresIT {
 	private Attempt attempt(String email, CountDownLatch ready, CountDownLatch go) throws InterruptedException {
 		ready.countDown();
 		go.await();
-		// The service is @PreAuthorize("hasAnyRole('BUYER','SELLER')"), and the security context is per thread.
+		// The service is @PreAuthorize("hasAnyRole('BUYER','MERCHANT')"), and the security context is per thread.
 		var context = SecurityContextHolder.createEmptyContext();
 		context.setAuthentication(new UsernamePasswordAuthenticationToken(
 				email, "n/a", List.of(new SimpleGrantedAuthority("ROLE_BUYER"))));

@@ -40,6 +40,6 @@ public class CartCountAdvice {
             return false;
         }
         return authentication.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_BUYER".equals(a.getAuthority()) || "ROLE_SELLER".equals(a.getAuthority()));
+                .anyMatch(a -> "ROLE_BUYER".equals(a.getAuthority()) || "ROLE_MERCHANT".equals(a.getAuthority()));
     }
 }

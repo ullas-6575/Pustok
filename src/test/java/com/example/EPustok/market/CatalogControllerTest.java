@@ -76,7 +76,7 @@ class CatalogControllerTest {
         Model sellerModel = new ExtendedModelMap();
         String sellerView = controller.catalog(null, null, null, 0,
                 new UsernamePasswordAuthenticationToken("seller@example.com", "pw",
-                        List.of(new SimpleGrantedAuthority("ROLE_SELLER"))),
+                        List.of(new SimpleGrantedAuthority("ROLE_MERCHANT"))),
                 sellerModel);
 
         Model adminModel = new ExtendedModelMap();

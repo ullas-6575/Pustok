@@ -13,8 +13,8 @@
 
 <main class="workspace-shell">
   <div class="workspace-heading">
-    <h1>Resell or exchange a book</h1>
-    <p>Any reader can list a used book to sell, or offer a book to swap with another reader.</p>
+    <h1>Exchange books</h1>
+    <p>Normal users can exchange books through chat and mutual agreement. Approved merchants can also resell used books.</p>
   </div>
 
   <p class="notice" th:if="${message}" th:classappend="${error != null ? ' error' : ''}"
@@ -22,12 +22,12 @@
 
   <div class="workspace-content">
     <section class="panel" id="create-listing">
-      <h2>Create a resell or exchange listing</h2>
+      <h2>Create a listing</h2>
       <form class="listing-form" th:action="@{/resell}" method="post">
         <label class="field-label">Listing type
           <select name="listingType" id="listingType" required>
-            <option value="RESELL">Resell (Sell used book)</option>
-            <option value="EXCHANGE">Exchange (Swap a book)</option>
+            <option th:if="${isMerchant}" value="RESELL">Merchant resale (Sell used book)</option>
+            <option value="EXCHANGE" selected>Exchange (Swap a book)</option>
           </select>
         </label>
         <label class="field-label">Book title
@@ -59,7 +59,7 @@
           <input name="description" placeholder="Edition, highlights, pickup/shipping notes" maxlength="500">
         </label>
         <p class="hint span-all" th:if="${#lists.isEmpty(categories)}">No categories exist yet, so used books cannot be listed for sale. An admin has to add one.</p>
-        <p class="hint span-all" id="commissionHint">Pustok keeps a commission from each used book sale. The buyer pays your price; the commission is shown under Sales.</p>
+        <p class="hint span-all" id="commissionHint" th:if="${isMerchant}">Pustok keeps a commission from each used book sale. The buyer pays your price; the commission is shown under Sales.</p>
         <button type="submit" class="listing-submit">Publish listing</button>
       </form>
     </section>

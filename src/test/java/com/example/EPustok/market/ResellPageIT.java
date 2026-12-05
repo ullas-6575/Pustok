@@ -29,7 +29,7 @@ class ResellPageIT extends WebIT {
     }
 
     @Test void proposedOffersShowTheirActionsNamesAndChatAndKeepTheChatAfterAcceptance() throws Exception {
-        Person owner = buyer();
+        Person owner = seller();
         Person offerer = buyer();
         long listing = exchange(owner, unique("swap"));
         long offer = offer(offerer, listing);
@@ -66,10 +66,12 @@ class ResellPageIT extends WebIT {
         assertTrue(after.contains("/exchange-offers/" + offer + "/chat"));
     }
 
-    /** The form opens as "Resell": the exchange field starts hidden, and the stylesheet keeps it that way. */
-    @Test void theListingFormStartsWithoutTheExchangeField() throws Exception {
+    /** Normal users see exchange fields by default; resell fields are available only to approved merchants. */
+    @Test void normalUserListingFormStartsAsExchange() throws Exception {
         String html = page(buyer(), "/resell");
-        assertTrue(html.contains("id=\"desiredBookField\" hidden"));
+        assertTrue(html.contains("id=\"desiredBookField\""));
+        assertTrue(html.contains("id=\"priceField\" hidden"));
+        assertFalse(html.contains("value=\"RESELL\""));
         assertTrue(html.contains("src=\"/js/resell.js\""));
         String script = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/js/resell.js"))
                 .andReturn().getResponse().getContentAsString();
@@ -80,7 +82,7 @@ class ResellPageIT extends WebIT {
     }
 
     @Test void strangersCannotOpenAnOffersChat() throws Exception {
-        Person owner = buyer();
+        Person owner = seller();
         long offer = offer(buyer(), exchange(owner, unique("swap")));
 
         String url = mvc.perform(form(buyer(), "/exchange-offers/{id}/chat", offer))
@@ -89,7 +91,7 @@ class ResellPageIT extends WebIT {
     }
 
     @Test void deleteIsNotOfferedForAnOrderedListingEvenAfterItReopens() throws Exception {
-        Person owner = buyer();
+        Person owner = seller();
         long ordered = resell(owner, unique("ordered"), "10.00");
         long free = resell(owner, unique("free"), "10.00");
         UUID order = UUID.randomUUID();
@@ -106,7 +108,7 @@ class ResellPageIT extends WebIT {
     }
 
     @Test void adminCanCloseAndDeleteOtherUsersListingsFromTheCatalog() throws Exception {
-        Person owner = buyer();
+        Person owner = seller();
         String title = unique("moderate");
         long first = resell(owner, title + " one", "10.00");
         long second = resell(owner, title + " two", "10.00");

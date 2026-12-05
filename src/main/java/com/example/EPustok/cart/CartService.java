@@ -16,7 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Transactional
-@PreAuthorize("hasAnyRole('BUYER','SELLER')")
+@PreAuthorize("hasAnyRole('BUYER','MERCHANT')")
 public class CartService {
     private final JdbcTemplate jdbc;
     private final UserRepository users;

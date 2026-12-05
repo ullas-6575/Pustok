@@ -226,7 +226,7 @@ class DemoDataSeeder implements ApplicationRunner {
             admin.replaceRoles(java.util.EnumSet.of(Role.ADMIN));
             remember("admin", admin);
             List<DemoData.Account> everyone = new ArrayList<>();
-            DemoData.APPROVED_SELLERS.forEach(a -> everyone.add(a.account()));
+            DemoData.APPROVED_MERCHANTS.forEach(a -> everyone.add(a.account()));
             DemoData.PENDING_APPLICANTS.forEach(a -> everyone.add(a.account()));
             everyone.add(DemoData.REJECTED_APPLICANT.account());
             everyone.addAll(DemoData.BUYERS);
@@ -240,7 +240,7 @@ class DemoDataSeeder implements ApplicationRunner {
         }
 
         private void sellers() {
-            for (var seller : DemoData.APPROVED_SELLERS) {
+            for (var seller : DemoData.APPROVED_MERCHANTS) {
                 apply(seller);
                 decide(seller, true);
             }
@@ -283,33 +283,33 @@ class DemoDataSeeder implements ApplicationRunner {
                     "Read once.", "Textbooks");
             resell(used, "buyer4", "Sapiens (paperback)", "Yuval Noah Harari", "FAIR", "300.00",
                     "Cover is creased.", "History");
-            resell(used, "buyer1", "The Alchemist", "Paulo Coelho", "GOOD", "220.00", "", "Fiction");
-            resell(used, "buyer5", "Himu Collection", "Humayun Ahmed", "GOOD", "450.00",
+            resell(used, "seller1", "The Alchemist", "Paulo Coelho", "GOOD", "220.00", "", "Fiction");
+            resell(used, "seller2", "Himu Collection", "Humayun Ahmed", "GOOD", "450.00",
                     "Three novels in one volume.", "Bangla Literature");
             resell(used, "seller2", "Rich Dad Poor Dad", "Robert T. Kiyosaki", "FAIR", "180.00", "", "Business");
-            resell(used, "buyer6", "Calculus", "James Stewart", "GOOD", "800.00", "Solutions not included.",
+            resell(used, "seller3", "Calculus", "James Stewart", "GOOD", "800.00", "Solutions not included.",
                     "Textbooks");
-            resell(used, "buyer2", "Physics for Scientists and Engineers", "Raymond Serway", "FAIR", "650.00", "",
+            resell(used, "seller1", "Physics for Scientists and Engineers", "Raymond Serway", "FAIR", "650.00", "",
                     "Textbooks");
-            resell(used, "buyer4", "Feluda Collection, Volume 1", "Satyajit Ray", "LIKE_NEW", "520.00", "",
+            resell(used, "seller2", "Feluda Collection, Volume 1", "Satyajit Ray", "LIKE_NEW", "520.00", "",
                     "Bangla Literature");
-            resell(used, "buyer3", "Digital Logic and Computer Design", "M. Morris Mano", "GOOD", "380.00", "",
+            resell(used, "seller3", "Digital Logic and Computer Design", "M. Morris Mano", "GOOD", "380.00", "",
                     "Textbooks");
-            resell(used, "buyer1", "Aranyak", "Bibhutibhushan Bandyopadhyay", "GOOD", "200.00", "",
+            resell(used, "seller1", "Aranyak", "Bibhutibhushan Bandyopadhyay", "GOOD", "200.00", "",
                     "Bangla Literature");
-            resell(used, "buyer5", "Organic Chemistry", "Morrison and Boyd", "FAIR", "600.00", "", "Science");
-            resell(used, "buyer6", "Ami Topu", "Muhammed Zafar Iqbal", "GOOD", "150.00", "", "Children");
+            resell(used, "seller2", "Organic Chemistry", "Morrison and Boyd", "FAIR", "600.00", "", "Science");
+            resell(used, "seller3", "Ami Topu", "Muhammed Zafar Iqbal", "GOOD", "150.00", "", "Children");
             resell(used, "seller1", "Dune", "Frank Herbert", "LIKE_NEW", "420.00", "", "Fiction");
-            resell(used, "buyer2", "The Pragmatic Programmer", "Hunt and Thomas", "GOOD", "700.00", "", "Textbooks");
-            resell(used, "buyer4", "Brave New World", "Aldous Huxley", "GOOD", "260.00", "", "Fiction");
-            resell(used, "buyer3", "Dipu Number Two", "Muhammed Zafar Iqbal", "FAIR", "170.00", "", "Children");
-            resell(used, "buyer5", "Linear Algebra and Its Applications", "Gilbert Strang", "GOOD", "550.00", "",
+            resell(used, "seller1", "The Pragmatic Programmer", "Hunt and Thomas", "GOOD", "700.00", "", "Textbooks");
+            resell(used, "seller2", "Brave New World", "Aldous Huxley", "GOOD", "260.00", "", "Fiction");
+            resell(used, "seller3", "Dipu Number Two", "Muhammed Zafar Iqbal", "FAIR", "170.00", "", "Children");
+            resell(used, "seller2", "Linear Algebra and Its Applications", "Gilbert Strang", "GOOD", "550.00", "",
                     null);
             resell(used, "disabled", "School Atlas", "Various", "FAIR", "120.00",
                     "Hidden: its owner's account is disabled.", null);
             // Closed by its owner without a sale.
             long withdrawn = used.get("Digital Logic and Computer Design");
-            act("buyer3", () -> market.closeResell(email("buyer3"), withdrawn));
+            act("seller3", () -> market.closeResell(email("seller3"), withdrawn));
             return used;
         }
 

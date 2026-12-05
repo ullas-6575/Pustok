@@ -39,7 +39,7 @@ public class PaymentService {
         this.events = events;
     }
 
-    @PreAuthorize("hasAnyRole('BUYER','SELLER')")
+    @PreAuthorize("hasAnyRole('BUYER','MERCHANT')")
     public PaymentRecord pay(String email, UUID orderId, String gatewayKey, String idempotencyKey, String testCard) {
         PaymentGateway gateway = gateways.select(gatewayKey);
         String key = requireKey(idempotencyKey);
@@ -159,7 +159,7 @@ public class PaymentService {
      * pending payment, a closed order, or a gateway that is not an enabled simulation.
      */
     @Transactional(readOnly = true)
-    @PreAuthorize("hasAnyRole('BUYER','SELLER')")
+    @PreAuthorize("hasAnyRole('BUYER','MERCHANT')")
     public Optional<SimulatedCheckout> simulatedCheckout(String email, UUID orderId) {
         BuyerOrder order = store.findBuyerOrder(uid(email), orderId).orElseThrow(PaymentService::notFound);
         if (!"PLACED".equals(order.status())) {
@@ -180,7 +180,7 @@ public class PaymentService {
      * attempt and amount must match the pending payment, and each attempt is applied once. Repeating the same result
      * changes nothing; a different result for an attempt that was already reported is refused.
      */
-    @PreAuthorize("hasAnyRole('BUYER','SELLER')")
+    @PreAuthorize("hasAnyRole('BUYER','MERCHANT')")
     public CallbackResult handleCallback(String email, UUID orderId, Map<String, String> fields) {
         BuyerOrder order = store.lockBuyerOrder(uid(email), orderId).orElseThrow(PaymentService::notFound);
         GatewayCallback callback = gateways.enabled(fields.get("gateway"))

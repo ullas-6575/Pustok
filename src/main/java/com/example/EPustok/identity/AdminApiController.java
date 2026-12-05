@@ -15,7 +15,7 @@ public class AdminApiController {
     @GetMapping public List<AdminService.AccountView> users(@RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="50") int size) {
         return admin.accounts(page, size);
     }
-    /** Replaces the account's roles, for example {"roles":["BUYER"]} to withdraw SELLER. */
+    /** Replaces the account's roles, for example {"roles":["BUYER"]} to withdraw MERCHANT. */
     @PutMapping("/{id}/roles")
     public AdminService.AccountView roles(@PathVariable long id,@Valid @RequestBody RolesRequest request) { return admin.changeRoles(id,request.roles()); }
     @PostMapping("/{id}/signout")

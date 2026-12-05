@@ -37,7 +37,7 @@ class CommissionIT extends WebIT {
 
     @Test void checkoutStoresTheCommissionSnapshotWithoutChangingTheBuyersPrice() throws Exception {
         Person seller = seller();
-        Person owner = buyer();
+        Person owner = seller();
         Person buyer = buyer();
         Person admin = admin();
         String textbook = unique("textbook");
@@ -78,7 +78,7 @@ class CommissionIT extends WebIT {
     }
 
     @Test void listingFormStoresTheChosenCategoryForResaleOnly() throws Exception {
-        Person owner = buyer();
+        Person owner = seller();
         long category = textbooks();
         assertTrue(page(owner, "/resell").contains(CATEGORY));
 
@@ -95,7 +95,7 @@ class CommissionIT extends WebIT {
     }
 
     @Test void newAndEditedResaleListingsNeedACategoryWhileOldOnesKeepTheFlatRate() throws Exception {
-        Person owner = buyer();
+        Person owner = seller();
         long category = textbooks();
         String title = unique("legacy");
         mvc.perform(form(owner, "/resell").param("listingType", "RESELL").param("title", title).param("author", "A")

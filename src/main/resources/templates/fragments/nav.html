@@ -32,41 +32,42 @@
         <nav class="site-nav" id="site-nav" aria-label="Main navigation">
           <div class="nav-main">
             <a class="nav-link" th:href="@{/catalog}" th:aria-current="${active == 'browse' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-browse"/></svg><span>Browse</span></a>
-            <a class="nav-link" th:href="@{/resell}" th:aria-current="${active == 'resell' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-resell"/></svg><span>Resell &amp; Exchange</span></a>
+            <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('MERCHANT')" th:href="@{/resell}" th:aria-current="${active == 'resell' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-resell"/></svg><span>Exchange</span></a>
+            <a class="nav-link" sec:authorize="hasRole('MERCHANT')" th:href="@{/resell}" th:aria-current="${active == 'resell' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-resell"/></svg><span>Resell &amp; Exchange</span></a>
             <a class="nav-link" th:href="@{/chat}" th:aria-current="${active == 'chat' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-messages"/></svg><span>Messages</span></a>
-            <a class="nav-link" sec:authorize="hasAnyRole('BUYER','SELLER')" th:href="@{/buyer/cart}" th:aria-current="${active == 'cart' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cart"/></svg><span th:text="${cartCount != null and cartCount > 0 ? 'Cart (' + cartCount + ')' : 'Cart'}">Cart</span></a>
+            <a class="nav-link" sec:authorize="hasAnyRole('BUYER','MERCHANT')" th:href="@{/buyer/cart}" th:aria-current="${active == 'cart' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cart"/></svg><span th:text="${cartCount != null and cartCount > 0 ? 'Cart (' + cartCount + ')' : 'Cart'}">Cart</span></a>
             <a class="nav-link" sec:authorize="isAuthenticated()" th:href="@{/notifications}" th:aria-current="${active == 'notifications' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg><span th:text="${unreadNotifications != null and unreadNotifications > 0 ? 'Notifications (' + unreadNotifications + ')' : 'Notifications'}">Notifications</span></a>
           </div>
-          <div class="nav-group" sec:authorize="hasAnyRole('BUYER','SELLER')">
+          <div class="nav-group" sec:authorize="hasAnyRole('BUYER','MERCHANT')">
             <details class="nav-dd">
               <summary class="nav-link"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>Account</span><svg class="ico nav-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></summary>
               <div class="nav-menu">
                 <a class="nav-link" th:href="@{/buyer}" th:aria-current="${active == 'account' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>My account</span></a>
                 <a class="nav-link" th:href="@{/buyer/orders}" th:aria-current="${active == 'orders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>My orders</span></a>
-                <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
-                <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Become a seller</span></a>
+                <a class="nav-link" sec:authorize="hasRole('MERCHANT')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
+                <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('MERCHANT')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Apply as a merchant</span></a>
               </div>
             </details>
             <div class="nav-section" role="group" aria-label="Account">
               <p class="nav-heading" aria-hidden="true">Account</p>
               <a class="nav-link" th:href="@{/buyer}" th:aria-current="${active == 'account' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>My account</span></a>
               <a class="nav-link" th:href="@{/buyer/orders}" th:aria-current="${active == 'orders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>My orders</span></a>
-              <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
-              <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('SELLER')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Become a seller</span></a>
+              <a class="nav-link" sec:authorize="hasRole('MERCHANT')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
+              <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('MERCHANT')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Apply as a merchant</span></a>
             </div>
           </div>
-          <div class="nav-group" sec:authorize="hasRole('SELLER')">
+          <div class="nav-group" sec:authorize="hasRole('MERCHANT')">
             <details class="nav-dd">
-              <summary class="nav-link"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Seller</span><svg class="ico nav-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></summary>
+              <summary class="nav-link"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Merchant</span><svg class="ico nav-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></summary>
               <div class="nav-menu">
-                <a class="nav-link" th:href="@{/seller}" th:aria-current="${active == 'seller' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dash"/></svg><span>Seller dashboard</span></a>
+                <a class="nav-link" th:href="@{/seller}" th:aria-current="${active == 'seller' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dash"/></svg><span>Merchant dashboard</span></a>
                 <a class="nav-link" th:href="@{/seller/books}" th:aria-current="${active == 'books' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-books"/></svg><span>My books</span></a>
                 <a class="nav-link" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>Sales</span></a>
               </div>
             </details>
-            <div class="nav-section" role="group" aria-label="Seller">
-              <p class="nav-heading" aria-hidden="true">Seller</p>
-              <a class="nav-link" th:href="@{/seller}" th:aria-current="${active == 'seller' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dash"/></svg><span>Seller dashboard</span></a>
+            <div class="nav-section" role="group" aria-label="Merchant">
+              <p class="nav-heading" aria-hidden="true">Merchant</p>
+              <a class="nav-link" th:href="@{/seller}" th:aria-current="${active == 'seller' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dash"/></svg><span>Merchant dashboard</span></a>
               <a class="nav-link" th:href="@{/seller/books}" th:aria-current="${active == 'books' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-books"/></svg><span>My books</span></a>
               <a class="nav-link" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>Sales</span></a>
             </div>

@@ -15,7 +15,7 @@
   <section class="catalog-hero">
     <div class="catalog-heading">
       <h1>Browse the catalog</h1>
-      <p>New books from approved sellers alongside community resell and book exchange listings.</p>
+      <p>New books from approved merchants alongside merchant resales and community book exchanges.</p>
     </div>
     <div class="catalog-meta">
       <a class="btn" th:href="@{/resell}">List a used book (resell or exchange)</a>
@@ -25,7 +25,7 @@
 
   <div class="notice cart-notice-bar" th:if="${message}" th:classappend="${cartError != null ? ' error' : ''}" role="status">
     <span th:text="${message}">Book added to cart.</span>
-    <a sec:authorize="hasAnyRole('BUYER','SELLER')" th:if="${cartError == null}" th:href="@{/buyer/cart}">View cart</a>
+    <a sec:authorize="hasAnyRole('BUYER','MERCHANT')" th:if="${cartError == null}" th:href="@{/buyer/cart}">View cart</a>
   </div>
 
   <section class="catalog-controls" aria-label="Filter catalog">
@@ -62,7 +62,7 @@
     <div class="empty-state" th:if="${totalCount == 0}">
       <h2>No books found.</h2>
       <p th:if="${!#strings.isEmpty(query) or selectedCategoryId != null or selectedType != 'all'}">No listings match your current filter.</p>
-      <p th:if="${#strings.isEmpty(query) and selectedCategoryId == null and selectedType == 'all'}">No books have been listed yet. Sellers and readers can add books anytime.</p>
+      <p th:if="${#strings.isEmpty(query) and selectedCategoryId == null and selectedType == 'all'}">No books have been listed yet. Merchants and readers can add books anytime.</p>
       <a class="btn" th:if="${!#strings.isEmpty(query) or selectedCategoryId != null or selectedType != 'all'}" th:href="@{/catalog}">Show all books</a>
     </div>
 
@@ -70,9 +70,12 @@
       <article class="book-card catalog-card" th:each="b, state : ${books}">
         <div class="book-cover"
              th:classappend="${state.index % 4 == 0 ? 'cover-one' : (state.index % 4 == 1 ? 'cover-two' : (state.index % 4 == 2 ? 'cover-three' : 'cover-four'))}">
+          <img class="book-cover-image" th:if="${bookImageIds.contains(b.id)}" th:src="@{/catalog/books/{id}/image(id=${b.id})}" th:alt="${'Cover of ' + b.title}">
+          <th:block th:unless="${bookImageIds.contains(b.id)}">
           <span class="tag" th:text="${b.category != null ? b.category.name : 'Book'}">Category</span>
           <div class="book-name" th:text="${b.title}">Book Title</div>
           <small th:text="${b.author}">Author</small>
+          </th:block>
         </div>
 
         <div class="book-info">
@@ -84,12 +87,12 @@
         </div>
 
         <div class="catalog-meta-row">
-          <span class="seller-badge" th:text="${'Seller: ' + (sellerNames[b.sellerId] != null ? sellerNames[b.sellerId] : 'Pustok Seller')}">Seller</span>
+          <span class="seller-badge" th:text="${'Merchant: ' + (sellerNames[b.sellerId] != null ? sellerNames[b.sellerId] : 'Pustok Merchant')}">Merchant</span>
           <span class="stock-badge" th:classappend="${b.stock > 0 ? ' in-stock' : ' out-of-stock'}"
                 th:text="${b.stock > 0 ? 'In stock (' + b.stock + ')' : 'Out of stock'}">In stock</span>
         </div>
 
-        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','SELLER')"
+        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')"
               th:if="${currentUserId == null or !currentUserId.equals(b.sellerId)}"
               th:action="@{/buyer/cart/add}" method="post">
           <input type="hidden" name="bookId" th:value="${b.id}">
@@ -103,7 +106,7 @@
                     th:text="${b.stock > 0 ? 'Add to cart' : 'Unavailable'}">Add to cart</button>
           </div>
         </form>
-        <div class="cart-add-form" sec:authorize="hasAnyRole('BUYER','SELLER')"
+        <div class="cart-add-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')"
              th:if="${currentUserId != null and currentUserId.equals(b.sellerId)}">
           <button class="chat-placeholder-btn" type="button" disabled>Your listing</button>
         </div>
@@ -136,24 +139,24 @@
           <span class="condition-badge" th:text="${#strings.capitalize(#strings.toLowerCase(r.bookCondition.replace('_', ' ')))}">Good</span>
         </div>
 
-        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','SELLER')"
+        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')"
               th:if="${r.listingType == 'RESELL' and (currentUserId == null or !currentUserId.equals(r.userId))}"
               th:action="@{/buyer/cart/resell/add}" method="post">
           <input type="hidden" name="listingId" th:value="${r.id}">
           <input type="hidden" name="redirectTo" value="/catalog">
           <button class="btn btn-block" type="submit" th:aria-label="${'Add ' + r.title + ' to cart'}">Add to cart</button>
         </form>
-        <div class="cart-add-form" sec:authorize="hasAnyRole('BUYER','SELLER')"
+        <div class="cart-add-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')"
              th:if="${r.listingType == 'RESELL' and currentUserId != null and currentUserId.equals(r.userId)}">
           <button class="chat-placeholder-btn" type="button" disabled>Your resell listing</button>
         </div>
 
-        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','SELLER')"
+        <form class="cart-add-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')"
               th:if="${r.listingType == 'EXCHANGE' and (currentUserId == null or !currentUserId.equals(r.userId))}"
               th:action="@{/chat/exchange/{id}(id=${r.id})}" method="post">
           <button class="btn btn-block" type="submit" th:aria-label="${'Negotiate via chat for ' + r.title}">Negotiate via Chat</button>
         </form>
-        <details class="offer-form" sec:authorize="hasAnyRole('BUYER','SELLER')"
+        <details class="offer-form" sec:authorize="hasAnyRole('BUYER','MERCHANT')"
                  th:if="${r.listingType == 'EXCHANGE' and (currentUserId == null or !currentUserId.equals(r.userId))}">
           <summary>Make an offer with your book</summary>
           <form class="cart-add-form" th:action="@{/resell/{id}/offers(id=${r.id})}" method="post">

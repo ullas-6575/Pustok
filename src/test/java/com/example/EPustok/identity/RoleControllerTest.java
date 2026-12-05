@@ -17,11 +17,11 @@ class RoleControllerTest {
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new RoleController(admin)).build();
 
     @Test void refusedRoleChangeIsFlashed() throws Exception {
-        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use seller application approval"))
-                .when(admin).changeRoles(7L, java.util.Set.of(Role.BUYER, Role.SELLER));
-        mvc.perform(post("/admin/users/7/roles").param("roles", "BUYER", "SELLER"))
+        doThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use merchant application approval"))
+                .when(admin).changeRoles(7L, java.util.Set.of(Role.BUYER, Role.MERCHANT));
+        mvc.perform(post("/admin/users/7/roles").param("roles", "BUYER", "MERCHANT"))
                 .andExpect(status().isFound()).andExpect(redirectedUrl("/admin"))
-                .andExpect(flash().attribute("error", "Use seller application approval"))
+                .andExpect(flash().attribute("error", "Use merchant application approval"))
                 .andExpect(flash().attributeCount(1));
     }
 

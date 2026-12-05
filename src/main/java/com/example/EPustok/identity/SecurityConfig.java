@@ -78,7 +78,7 @@ public class SecurityConfig {
                     response.setStatus(403);
                     response.setContentType("text/html;charset=UTF-8");
                     response.getWriter().write("<!doctype html><html><head><title>Request could not be completed</title></head><body><h1>Request could not be completed</h1><p>" +
-                        (csrfFailure ? "The form security token is missing or expired. Open a fresh page and submit again." : "Your current account does not have access to this action. Seller applications are for buyers who are not sellers yet.") +
+                        (csrfFailure ? "The form security token is missing or expired. Open a fresh page and submit again." : "Your current account does not have access to this action. Merchant applications are for buyers who have not applied for merchant access yet.") +
                         "</p><p><a href=\"/\">Open home</a> | <a href=\"/signin\">Sign in again</a></p></body></html>");
                 }).authenticationEntryPoint((request, response, error) -> {
                     if (isApi(request)) writeError(response, 401, AUTHENTICATION_MESSAGE); else response.sendRedirect("/signin");
@@ -91,13 +91,12 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/prometheus", "/actuator/prometheus/**").hasRole("ADMIN")
                         .requestMatchers("/api/auth/signup", "/api/auth/signin", "/api/auth/register", "/api/auth/login", "/api/auth/csrf").permitAll()
                         .requestMatchers("/admin", "/admin/**", "/api/admin/**").hasRole("ADMIN")
-                        // A buyer who sells a used book has shipments to manage; the service limits rows to the caller's own.
-                        .requestMatchers("/seller/orders", "/seller/orders/**").hasAnyRole("BUYER", "SELLER")
-                        .requestMatchers("/seller", "/seller/**").hasRole("SELLER")
+                        .requestMatchers("/seller/orders", "/seller/orders/**").hasRole("MERCHANT")
+                        .requestMatchers("/seller", "/seller/**").hasRole("MERCHANT")
                         // Sellers hold BUYER too, but have nothing left to apply for.
                         .requestMatchers("/buyer/seller-application", "/buyer/seller-application/**")
-                        .access(new WebExpressionAuthorizationManager("hasRole('BUYER') and !hasRole('SELLER')"))
-                        .requestMatchers("/buyer", "/buyer/**").hasAnyRole("BUYER", "SELLER")
+                        .access(new WebExpressionAuthorizationManager("hasRole('BUYER') and !hasRole('MERCHANT')"))
+                        .requestMatchers("/buyer", "/buyer/**").hasAnyRole("BUYER", "MERCHANT")
                         .anyRequest().authenticated())
                 .formLogin(form -> form.disable())
                 .logout(logout -> logout.disable())

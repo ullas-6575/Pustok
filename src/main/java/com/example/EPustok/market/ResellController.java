@@ -34,8 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * Lets any authenticated user list used books for resell or exchange, edit or remove their own listings, and make,
- * withdraw, accept or decline exchange offers. Rules are enforced in MarketService; this class maps results to pages.
+ * Lets users list books for exchange and approved merchants list books for resale. Rules are enforced in MarketService.
  */
 @Controller
 @RequestMapping("/resell")
@@ -148,6 +147,7 @@ public class ResellController {
         model.addAttribute("userNames", userNames);
         model.addAttribute("orderedListingIds", orderedListingIds);
         model.addAttribute("currentUserId", user.getId());
+        model.addAttribute("isMerchant", user.hasRole(com.example.EPustok.identity.Role.MERCHANT));
         model.addAttribute("displayName", email.contains("@") ? email.substring(0, email.indexOf('@')) : email);
         if (categories != null) {
             model.addAttribute("categories", categories.findAll());
@@ -205,7 +205,7 @@ public class ResellController {
                     desired,
                     desc,
                     "RESELL".equals(type) ? form.categoryId() : null);
-            listings.save(listing);
+            market.createListing(authentication.getName(), listing);
 
             flash.addFlashAttribute("message", "RESELL".equals(type)
                     ? "Your used book is now listed in the Resell catalog."

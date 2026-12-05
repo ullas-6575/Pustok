@@ -60,10 +60,10 @@ class RoleMappingIT extends WebIT {
         String before = bearer(user.getEmail());
 
         User loaded = users.findById(user.getId()).orElseThrow();
-        loaded.grantRole(Role.SELLER);
+        loaded.grantRole(Role.MERCHANT);
         // A detached entity: the merge must add one row and keep the existing one.
         users.saveAndFlush(loaded);
-        assertEquals(List.of("BUYER", "SELLER"), roles(user.getId()));
+        assertEquals(List.of("BUYER", "MERCHANT"), roles(user.getId()));
         assertAccepted(before, false);
 
         String asSeller = bearer(user.getEmail());
@@ -71,7 +71,7 @@ class RoleMappingIT extends WebIT {
         mvc.perform(get("/buyer").header("Authorization", asSeller)).andExpect(status().isOk());
         mvc.perform(get("/buyer/seller-application").header("Authorization", asSeller)).andExpect(status().isForbidden());
 
-        jdbc.update("DELETE FROM identity_user_roles WHERE user_id=? AND role_name='SELLER'", user.getId());
+        jdbc.update("DELETE FROM identity_user_roles WHERE user_id=? AND role_name='MERCHANT'", user.getId());
         assertAccepted(asSeller, false);
         mvc.perform(get("/seller").header("Authorization", bearer(user.getEmail()))).andExpect(status().isForbidden());
     }
@@ -111,8 +111,8 @@ class RoleMappingIT extends WebIT {
         Person other = admin();
         Person buyer = buyer();
         String token = bearer(admin.email());
-        for (String body : List.of("{\"roles\":[\"BUYER\",\"ADMIN\"]}", "{\"roles\":[\"BUYER\",\"SELLER\"]}",
-                "{\"roles\":[\"SELLER\"]}")) {
+        for (String body : List.of("{\"roles\":[\"BUYER\",\"ADMIN\"]}", "{\"roles\":[\"BUYER\",\"MERCHANT\"]}",
+                "{\"roles\":[\"MERCHANT\"]}")) {
             mvc.perform(put("/api/admin/users/{id}/roles", buyer.id()).header("Authorization", token)
                     .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         }
@@ -191,7 +191,7 @@ class RoleMappingIT extends WebIT {
     @Test void accountViewsListRolesInAFixedOrder() {
         Person admin = admin();
         Person seller = seller();
-        run(admin, () -> assertEquals(List.of("BUYER", "SELLER"),
-                accounts.changeRoles(seller.id(), Set.of(Role.SELLER, Role.BUYER)).roles()));
+        run(admin, () -> assertEquals(List.of("BUYER", "MERCHANT"),
+                accounts.changeRoles(seller.id(), Set.of(Role.MERCHANT, Role.BUYER)).roles()));
     }
 }

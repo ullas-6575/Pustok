@@ -11,8 +11,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 /**
- * Shipments of the signed-in user's own sales. Approved sellers sell new books; any buyer can sell a used book, so
- * both roles are allowed. Every query is scoped to the caller's user id.
+ * Shipments of the signed-in merchant's own sales. Every query is scoped to the caller's user id.
  */
 @Service @Transactional(readOnly=true) public class ShipmentService {
 static final int MAX_REASON=500;
@@ -23,11 +22,11 @@ private long seller(String email){return users.findByEmailIgnoreCase(email).orEl
  * Cancelled shipments are listed only when they were refunded, so the seller can see what happened to the money.
  * "payment_ready" is true for a completed payment or cash on delivery. The refund_* columns are null without a refund.
  */
-@PreAuthorize("hasAnyRole('BUYER','SELLER')") public List<Map<String,Object>> mine(String email,int page){if(page<0||page>1000000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);return jdbc.queryForList("SELECT o.id,o.recipient_name,o.phone,o.address,o.created_at,s.status,s.delivery_failed_at,s.delivery_failure_reason,s.returned_at,r.amount AS refund_amount,r.method AS refund_method,r.reason AS refund_reason,r.created_at AS refunded_at,EXISTS(SELECT 1 FROM payment_payments p WHERE p.order_id=o.id AND (p.status='COMPLETED' OR p.gateway='COD')) AS payment_ready FROM seller_shipment s JOIN purchase_order o ON o.id=s.order_id LEFT JOIN payment_refunds r ON r.order_id=s.order_id AND r.seller_id=s.seller_id WHERE s.seller_id=? AND (s.status<>'CANCELLED' OR r.id IS NOT NULL) ORDER BY o.created_at DESC,o.id LIMIT 20 OFFSET ?",seller(email),page*20);}
-@PreAuthorize("hasAnyRole('BUYER','SELLER')") public List<Map<String,Object>> items(String email,UUID id){long seller=seller(email);return jdbc.queryForList("SELECT title,quantity,unit_price,commission_rate,commission_amount,commission_reversed_at,unit_price*quantity-commission_amount AS seller_amount FROM order_item WHERE order_id=? AND seller_id=? ORDER BY id",id,seller);}
-@PreAuthorize("hasAnyRole('BUYER','SELLER')") @Transactional public void advance(String email,UUID id,OrderTracking.Status next){advanceOwn(email,id,next,null);}
+@PreAuthorize("hasRole('MERCHANT')") public List<Map<String,Object>> mine(String email,int page){if(page<0||page>1000000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);return jdbc.queryForList("SELECT o.id,o.recipient_name,o.phone,o.address,o.created_at,s.status,s.delivery_failed_at,s.delivery_failure_reason,s.returned_at,r.amount AS refund_amount,r.method AS refund_method,r.reason AS refund_reason,r.created_at AS refunded_at,EXISTS(SELECT 1 FROM payment_payments p WHERE p.order_id=o.id AND (p.status='COMPLETED' OR p.gateway='COD')) AS payment_ready FROM seller_shipment s JOIN purchase_order o ON o.id=s.order_id LEFT JOIN payment_refunds r ON r.order_id=s.order_id AND r.seller_id=s.seller_id WHERE s.seller_id=? AND (s.status<>'CANCELLED' OR r.id IS NOT NULL) ORDER BY o.created_at DESC,o.id LIMIT 20 OFFSET ?",seller(email),page*20);}
+@PreAuthorize("hasRole('MERCHANT')") public List<Map<String,Object>> items(String email,UUID id){long seller=seller(email);return jdbc.queryForList("SELECT title,quantity,unit_price,commission_rate,commission_amount,commission_reversed_at,unit_price*quantity-commission_amount AS seller_amount FROM order_item WHERE order_id=? AND seller_id=? ORDER BY id",id,seller);}
+@PreAuthorize("hasRole('MERCHANT')") @Transactional public void advance(String email,UUID id,OrderTracking.Status next){advanceOwn(email,id,next,null);}
 /** reason is kept only for a failed delivery. */
-@PreAuthorize("hasAnyRole('BUYER','SELLER')") @Transactional public void advance(String email,UUID id,OrderTracking.Status next,String reason){advanceOwn(email,id,next,reason);}
+@PreAuthorize("hasRole('MERCHANT')") @Transactional public void advance(String email,UUID id,OrderTracking.Status next,String reason){advanceOwn(email,id,next,reason);}
 @PreAuthorize("hasRole('ADMIN')") @Transactional public void adminAdvance(UUID id,long seller,OrderTracking.Status next){update(id,seller,next,actor(users),null);}
 @PreAuthorize("hasRole('ADMIN')") @Transactional public void adminAdvance(UUID id,long seller,OrderTracking.Status next,String reason){update(id,seller,next,actor(users),reason);}
 /**

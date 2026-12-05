@@ -55,7 +55,7 @@ public class User {
         return Collections.unmodifiableSet(roles);
     }
     public boolean hasRole(Role role) { return getRoles().contains(role); }
-    /** A buyer that is neither a seller nor an admin: the only kind of account that may become a seller. */
+    /** A buyer that is neither a merchant nor an admin: the only kind that may apply to become a merchant. */
     public boolean isBuyerOnly() { return getRoles().equals(EnumSet.of(Role.BUYER)); }
     public boolean isEnabled() { return enabled; }
     public int getTokenVersion() { return tokenVersion; }

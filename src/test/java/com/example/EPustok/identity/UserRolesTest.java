@@ -17,14 +17,14 @@ class UserRolesTest {
     }
 
     @Test void grantingASecondRoleKeepsTheFirstAndIsIdempotent() {
-        user.grantRole(Role.SELLER);
-        user.grantRole(Role.SELLER);
-        assertEquals(EnumSet.of(Role.BUYER, Role.SELLER), user.getRoles());
-        assertTrue(user.hasRole(Role.SELLER));
+        user.grantRole(Role.MERCHANT);
+        user.grantRole(Role.MERCHANT);
+        assertEquals(EnumSet.of(Role.BUYER, Role.MERCHANT), user.getRoles());
+        assertTrue(user.hasRole(Role.MERCHANT));
         assertTrue(user.hasRole(Role.BUYER));
         assertFalse(user.hasRole(Role.ADMIN));
         assertFalse(user.isBuyerOnly());
-        user.revokeRole(Role.SELLER);
+        user.revokeRole(Role.MERCHANT);
         assertTrue(user.isBuyerOnly());
     }
 
@@ -39,8 +39,8 @@ class UserRolesTest {
     }
 
     @Test void everyRoleBecomesAnAuthority() {
-        user.grantRole(Role.SELLER);
-        assertEquals(List.of("ROLE_BUYER", "ROLE_SELLER"),
+        user.grantRole(Role.MERCHANT);
+        assertEquals(List.of("ROLE_BUYER", "ROLE_MERCHANT"),
                 new AccountPrincipal(user).getAuthorities().stream().map(GrantedAuthority::getAuthority).sorted().toList());
     }
 }

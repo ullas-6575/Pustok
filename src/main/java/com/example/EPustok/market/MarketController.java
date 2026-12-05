@@ -19,13 +19,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * Seller application, admin review, category and seller book forms. HTML form handlers report failures by flashing
+ * Merchant application, admin review, category and merchant book forms. HTML form handlers report failures by flashing
  * the reason to the page they redirect to; they do not return raw error pages.
  */
 @Controller public class MarketController {
 static final int ADMIN_PAGE_SIZE = 20;
-private final SellerProfiles profiles; private final Categories categories; private final Books books; private final UserRepository users; private final MarketService service; private final AuthRateLimiter limiter;
-public MarketController(SellerProfiles p,Categories c,Books b,UserRepository u,MarketService s,AuthRateLimiter l){profiles=p;categories=c;books=b;users=u;service=s;limiter=l;}
+private final SellerProfiles profiles; private final Categories categories; private final Books books; private final UserRepository users; private final MarketService service; private final AuthRateLimiter limiter; private final BookImageService bookImages;
+public MarketController(SellerProfiles p,Categories c,Books b,UserRepository u,MarketService s,AuthRateLimiter l,BookImageService images){profiles=p;categories=c;books=b;users=u;service=s;limiter=l;bookImages=images;}
 private long uid(Authentication a){return users.findByEmailIgnoreCase(a.getName()).orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED)).getId();}
 
 private static String failed(RedirectAttributes flash,String redirect,String reason){
@@ -61,7 +61,7 @@ return "applications";
 String back="/admin/applications";
 try{
 service.decide(id,approve);
-flash.addFlashAttribute("message",approve?"Seller application approved.":"Seller application rejected.");
+flash.addFlashAttribute("message",approve?"Merchant application approved.":"Merchant application rejected.");
 }catch(ResponseStatusException e){return failed(flash,back,e);}
 return "redirect:"+back;
 }
@@ -102,23 +102,25 @@ flash.addFlashAttribute("message","Category deleted.");
 return "redirect:"+back;
 }
 
-private void approved(long id){if(!profiles.findById(id).map(p->p.getStatus().equals("APPROVED")).orElse(false))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Approved seller profile required");}
+private void approved(long id){if(!profiles.findById(id).map(p->p.getStatus().equals("APPROVED")).orElse(false))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Approved merchant profile required");}
 @GetMapping("/seller/books") public String seller(Authentication a,Model m){approved(uid(a));m.addAttribute("books",books.findBySellerId(uid(a)));m.addAttribute("categories",categories.findAll());return "seller-books";}
 /** version is the book version the edit form was rendered with; it is ignored for a new book. */
 public record BookForm(@NotBlank @Size(max=255) String title,@NotBlank @Size(max=255) String author,@NotNull @DecimalMin("0.01") @DecimalMax(MarketLimits.MAX_PRICE) @Digits(integer=10,fraction=2) BigDecimal price,@Min(0) @Max(MarketLimits.MAX_STOCK) int stock,@NotNull Long categoryId,Long version){}
 private static final String STALE_BOOK="This book changed since you opened the page, for example because a copy was sold. Check the current stock and save again.";
 private Book owned(long id,long seller){Book b=books.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Book not found"));if(!b.getSellerId().equals(seller))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"You can only change your own books");return b;}
-@PostMapping("/seller/books") public String save(Authentication a,@RequestParam(required=false) Long id,@Valid @ModelAttribute BookForm f,BindingResult binding,RedirectAttributes flash){
+@PostMapping("/seller/books") public String save(Authentication a,@RequestParam(required=false) Long id,@RequestParam(required=false) org.springframework.web.multipart.MultipartFile image,@Valid @ModelAttribute BookForm f,BindingResult binding,RedirectAttributes flash){
 String back="/seller/books";
 if(binding.hasErrors()) return failed(flash,back,"Check the book details: title and author are required (up to 255 characters), the price must be between 0.01 and "+MarketLimits.MAX_PRICE+" and stock between 0 and "+MarketLimits.MAX_STOCK+".");
 try{
 long seller=uid(a);approved(seller);
+BookImageService.ProcessedImage processedImage=bookImages.prepare(image);
 Book b=id==null?new Book(seller):owned(id,seller);
 if(id!=null&&(f.version()==null||f.version()!=b.getVersion())) throw new ResponseStatusException(HttpStatus.CONFLICT,STALE_BOOK);
 b.update(f.title().trim(),f.author().trim(),f.price(),f.stock(),categories.findById(f.categoryId()).orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown category")));
 // Only new books are limited; editing existing ones is not.
 if(id==null&&limiter.listingLimitReached(seller)) return failed(flash,back,AuthRateLimiter.LISTING_THROTTLED);
 books.save(b);
+bookImages.save(b.getId(),processedImage);
 flash.addFlashAttribute("message",id==null?"Book added to your shelf.":"Book updated.");
 }catch(ResponseStatusException e){return failed(flash,back,e);
 }catch(OptimisticLockingFailureException e){return failed(flash,back,STALE_BOOK);

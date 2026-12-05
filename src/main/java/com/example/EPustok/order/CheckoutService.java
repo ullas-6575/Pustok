@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Transactional
-@PreAuthorize("hasAnyRole('BUYER','SELLER')")
+@PreAuthorize("hasAnyRole('BUYER','MERCHANT')")
 public class CheckoutService {
     /** Upper bound for one order. Far below NUMERIC(18,2), so totals cannot overflow. */
     static final BigDecimal MAX_ORDER_TOTAL = new BigDecimal("100000000.00");
