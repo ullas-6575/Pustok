@@ -1,28 +1,19 @@
-# Render Blueprint: one Docker web service and one PostgreSQL database.
+# Render Blueprint: Docker web service connected to external Supabase PostgreSQL.
 # Deploys are triggered by the "deploy" job in .github/workflows/ci.yml, not by Render.
 #
-# After the blueprint is created, in the Render dashboard:
-#   1. Set every "sync: false" value below (Render prompts for them on first creation).
-#   2. DB_URL MUST be in JDBC form, without user or password in it:
-#        jdbc:postgresql://<internal-hostname>:5432/pustok
-#      Render's own connection string (postgresql://user:password@host/db) will NOT work.
+# After creating the service in the Render dashboard:
+#   1. Set every "sync: false" value below.
+#   2. DB_URL MUST be in JDBC form using Supabase Session Pooler (port 5432), without user or password:
+#        jdbc:postgresql://<pooler-host>.pooler.supabase.com:5432/postgres?sslmode=require
+#      Regular postgresql://user:password@host/db URLs will NOT work.
 #   3. Copy the web service's Deploy Hook URL into the GitHub secret RENDER_DEPLOY_HOOK_URL.
-# Free-plan databases expire after a limited period; check the current Render terms before the demo.
-
-databases:
-  - name: pustok-db
-    plan: free
-    databaseName: pustok
-    user: pustok
-    postgresMajorVersion: "16"
-    # No external access: only services in this Render account and region can connect.
-    ipAllowList: []
 
 services:
   - type: web
     name: pustok
     runtime: docker
     plan: free
+    region: singapore
     branch: main
     dockerfilePath: ./Dockerfile
     dockerContext: .
@@ -34,13 +25,9 @@ services:
       - key: DB_URL
         sync: false
       - key: DB_USERNAME
-        fromDatabase:
-          name: pustok-db
-          property: user
+        sync: false
       - key: DB_PASSWORD
-        fromDatabase:
-          name: pustok-db
-          property: password
+        sync: false
       # Base64 of at least 32 random bytes, for example: openssl rand -base64 32
       - key: JWT_SECRET
         sync: false
