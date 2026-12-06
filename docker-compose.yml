@@ -71,7 +71,7 @@ services:
     depends_on:
       - app
     volumes:
-      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus:/etc/prometheus:ro
     ports:
       - "127.0.0.1:${PUSTOK_DOCKER_PROMETHEUS_PORT:-9090}:9090"
 

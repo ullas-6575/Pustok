@@ -33,6 +33,7 @@ build/
 ### VS Code ###
 .vscode/
 .env
+monitoring/prometheus/token
 
 # macOS Finder metadata
 .DS_Store

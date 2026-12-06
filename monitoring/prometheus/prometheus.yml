@@ -4,8 +4,11 @@ global:
 scrape_configs:
   - job_name: pustok
     metrics_path: /actuator/prometheus
-    # The endpoint is ADMIN only and this job has no credentials, so scrapes fail: the application answers with a
-    # redirect to /signin. Following it is off, so that shows as a failed scrape instead of parsed HTML.
+    # /actuator/prometheus is ADMIN-only. Run ./monitoring/refresh-token.sh to write a short-lived
+    # Admin Bearer JWT to monitoring/prometheus/token (gitignored); Prometheus re-reads it automatically.
     follow_redirects: false
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/token
     static_configs:
       - targets: ["app:8081"]
