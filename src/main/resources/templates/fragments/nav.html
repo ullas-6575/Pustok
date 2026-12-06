@@ -44,7 +44,6 @@
               <div class="nav-menu">
                 <a class="nav-link" th:href="@{/buyer}" th:aria-current="${active == 'account' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>My account</span></a>
                 <a class="nav-link" th:href="@{/buyer/orders}" th:aria-current="${active == 'orders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>My orders</span></a>
-                <a class="nav-link" sec:authorize="hasRole('MERCHANT')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
                 <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('MERCHANT')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Apply as a merchant</span></a>
               </div>
             </details>
@@ -52,7 +51,6 @@
               <p class="nav-heading" aria-hidden="true">Account</p>
               <a class="nav-link" th:href="@{/buyer}" th:aria-current="${active == 'account' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-account"/></svg><span>My account</span></a>
               <a class="nav-link" th:href="@{/buyer/orders}" th:aria-current="${active == 'orders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-orders"/></svg><span>My orders</span></a>
-              <a class="nav-link" sec:authorize="hasRole('MERCHANT')" th:href="@{/seller/orders}" th:aria-current="${active == 'sellerorders' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Sales</span></a>
               <a class="nav-link" sec:authorize="hasRole('BUYER') and !hasRole('MERCHANT')" th:href="@{/buyer/seller-application}" th:aria-current="${active == 'apply' ? 'page' : null}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-seller"/></svg><span>Apply as a merchant</span></a>
             </div>
           </div>

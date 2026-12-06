@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.example.EPustok.identity.Role;
 import com.example.EPustok.identity.User;
 import com.example.EPustok.identity.UserRepository;
 import java.lang.reflect.Field;
@@ -316,10 +317,17 @@ class MarketExchangeOfferTest {
         ResellListing resell = new ResellListing(OWNER, "RESELL", "Clean Code", "Robert Martin", "GOOD",
                 new BigDecimal("350.00"), null, "");
         set(resell, "id", LISTING);
-        Fixture f = fixture(resell, null);
-        when(f.listings().closeAvailable(LISTING, OWNER)).thenReturn(1);
-        f.service().closeResell("owner@example.com", LISTING);
-        verify(f.offers(), never()).rejectAllProposed(anyLong(), any(), any());
+        UserRepository users = mock(UserRepository.class);
+        ResellListings listings = mock(ResellListings.class);
+        ExchangeOffers offers = mock(ExchangeOffers.class);
+        User merchant = user(OWNER, "owner@example.com");
+        merchant.grantRole(Role.MERCHANT);
+        when(users.findByEmailIgnoreCase("owner@example.com")).thenReturn(Optional.of(merchant));
+        when(listings.findById(LISTING)).thenReturn(Optional.of(resell));
+        when(listings.closeAvailable(LISTING, OWNER)).thenReturn(1);
+        MarketService service = new MarketService(users, mock(SellerProfiles.class), listings, offers, mock(ApplicationEventPublisher.class));
+        service.closeResell("owner@example.com", LISTING);
+        verify(offers, never()).rejectAllProposed(anyLong(), any(), any());
     }
 
     @Test

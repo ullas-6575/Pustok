@@ -68,10 +68,10 @@ class DisplayedTimeIT extends WebIT {
         jdbc.update("INSERT INTO exchange_chat_message(conversation_id,sender_id,content,sent_at) VALUES "
                 + "(?,?,'Hello',TIMESTAMP '2026-01-15 20:30:00')", conversation, offerer.id());
 
-        assertTrue(page(owner, "/chat/" + conversation).contains("class=\"msg-time\">02:30 UTC+06:00<"));
+        assertTrue(page(owner, "/chat/" + conversation).contains("class=\"msg-time\">02:30<"));
         String json = mvc.perform(get("/chat/" + conversation + "/messages").with(signedIn(owner))).andReturn()
                 .getResponse().getContentAsString();
         assertTrue(json.contains("\"sentAt\":\"2026-01-15T20:30:00Z\""), json);
-        assertTrue(json.contains("\"sentTime\":\"02:30 UTC+06:00\""), json);
+        assertTrue(json.contains("\"sentTime\":\"02:30\""), json);
     }
 }

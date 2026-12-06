@@ -43,16 +43,16 @@
             <option value="FAIR">Fair</option>
           </select>
         </label>
-        <label class="field-label" id="priceField">Price (BDT)
-          <input name="price" id="priceInput" type="number" min="0.01" max="1000000" step="0.01" placeholder="e.g. 250.00" required>
+        <label class="field-label" id="priceField" hidden>Price (BDT)
+          <input name="price" id="priceInput" type="number" min="0.01" max="1000000" step="0.01" placeholder="e.g. 250.00">
         </label>
-        <label class="field-label" id="categoryField">Category
-          <select name="categoryId" id="categoryInput" required>
+        <label class="field-label" id="categoryField" hidden>Category
+          <select name="categoryId" id="categoryInput">
             <option value="">Choose a category</option>
             <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.name}">Category</option>
           </select>
         </label>
-        <label class="field-label" id="desiredBookField" hidden>Desired book for exchange
+        <label class="field-label" id="desiredBookField">Desired book for exchange
           <input name="desiredBook" id="desiredBookInput" placeholder="e.g. Atomic Habits or Fiction" maxlength="255">
         </label>
         <label class="field-label span-all">Notes (optional)

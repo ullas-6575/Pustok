@@ -37,6 +37,7 @@ public class BookImageService {
         if (upload.getSize() > MAX_UPLOAD_BYTES) throw badImage();
         try {
             byte[] source = upload.getBytes();
+            if (source.length == 0 || source.length > MAX_UPLOAD_BYTES) throw badImage();
             BufferedImage decoded;
             try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(source))) {
                 if (input == null) throw badImage();
@@ -65,7 +66,7 @@ public class BookImageService {
             graphics.drawImage(decoded, 0, 0, null);
             graphics.dispose();
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            if (!ImageIO.write(rgb, "jpeg", output) || output.size() > MAX_UPLOAD_BYTES) throw badImage();
+            if (!ImageIO.write(rgb, "jpeg", output) || output.size() == 0 || output.size() > MAX_UPLOAD_BYTES) throw badImage();
             return new ProcessedImage(output.toByteArray());
         } catch (IOException e) {
             throw badImage();

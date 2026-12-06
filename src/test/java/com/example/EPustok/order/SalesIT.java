@@ -9,13 +9,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** A BUYER who sold a used book sees the sale and ships it. */
+/** A MERCHANT who sold a used book sees the sale and ships it. */
 class SalesIT extends WebIT {
 
     @Autowired CheckoutService checkout;
 
-    @Test void buyerWhoSoldAUsedBookCanSeeAndFulfilTheSale() throws Exception {
-        Person owner = buyer();
+    @Test void merchantWhoSoldAUsedBookCanSeeAndFulfilTheSale() throws Exception {
+        Person owner = seller();
         Person buyer = buyer();
         String title = unique("used");
         cartListing(buyer, resell(owner, title, "70.00"));
@@ -37,8 +37,10 @@ class SalesIT extends WebIT {
         mvc.perform(form(owner, "/seller/orders/{id}/status", id).param("status", "SHIPPED"));
         assertEquals("SHIPPED", text("SELECT status FROM purchase_order WHERE id=?", id));
 
-        // Someone else's sales stay private, and the buyer's other pages are unaffected.
-        assertFalse(page(buyer(), "/seller/orders").contains(title));
+        // Someone else's sales stay private, and plain buyers cannot access seller orders.
+        assertFalse(page(seller(), "/seller/orders").contains(title));
+        assertEquals(403, mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/seller/orders").with(signedIn(buyer()))).andReturn().getResponse().getStatus());
         mvc.perform(form(buyer(), "/seller/orders/{id}/status", id).param("status", "SHIPPED"));
         assertEquals("SHIPPED", text("SELECT status FROM seller_shipment WHERE order_id=?", id));
     }

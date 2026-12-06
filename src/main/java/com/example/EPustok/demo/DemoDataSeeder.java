@@ -277,11 +277,11 @@ class DemoDataSeeder implements ApplicationRunner {
 
         private Map<String, Long> usedBooks() {
             Map<String, Long> used = new HashMap<>();
-            resell(used, "buyer3", "Introduction to Algorithms (3rd edition)", "Cormen et al.", "GOOD", "700.00",
+            resell(used, "seller3", "Introduction to Algorithms (3rd edition)", "Cormen et al.", "GOOD", "700.00",
                     "Some highlighting in the first chapters.", "Textbooks");
-            resell(used, "buyer2", "Clean Code (used)", "Robert C. Martin", "LIKE_NEW", "500.00",
+            resell(used, "seller4", "Clean Code (used)", "Robert C. Martin", "LIKE_NEW", "500.00",
                     "Read once.", "Textbooks");
-            resell(used, "buyer4", "Sapiens (paperback)", "Yuval Noah Harari", "FAIR", "300.00",
+            resell(used, "seller4", "Sapiens (paperback)", "Yuval Noah Harari", "FAIR", "300.00",
                     "Cover is creased.", "History");
             resell(used, "seller1", "The Alchemist", "Paulo Coelho", "GOOD", "220.00", "", "Fiction");
             resell(used, "seller2", "Himu Collection", "Humayun Ahmed", "GOOD", "450.00",
@@ -410,7 +410,7 @@ class DemoDataSeeder implements ApplicationRunner {
             // Delivered, cash on delivery, three sellers including a used book.
             UUID first = order("buyer1", "COD", null, Map.of("Gitanjali", 2, "Atomic Habits", 1),
                     used.get("Introduction to Algorithms (3rd edition)"));
-            deliver(first, "seller1", "seller2", "buyer3");
+            deliver(first, "seller1", "seller2", "seller3");
             age(first, 240);
 
             // Paid by test card; one seller has shipped, the other is still packing.
@@ -463,12 +463,12 @@ class DemoDataSeeder implements ApplicationRunner {
             // Delivered bKash order with a used book.
             UUID resale = order("buyer6", "BKASH", null, Map.of("Zero to One", 1), used.get("Clean Code (used)"));
             act("admin", () -> payments.confirm(resale, attempt(resale)));
-            deliver(resale, "seller2", "buyer2");
+            deliver(resale, "seller2", "seller4");
             age(resale, 144);
 
             // Processing, with a used book.
             UUID processing = order("buyer2", "COD", null, Map.of("Cosmos", 1), used.get("Sapiens (paperback)"));
-            process(processing, "seller3", "buyer4");
+            process(processing, "seller3", "seller4");
             age(processing, 26);
 
             // A seller buying from another seller.

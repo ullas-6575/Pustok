@@ -38,7 +38,7 @@ abstract class FulfilmentIT extends WebIT {
 
     Order order(String gateway) {
         Person seller = seller();
-        Person owner = buyer();
+        Person owner = seller();
         Person buyer = buyer();
         long book = book(seller, unique("book"), "100.00", 5);
         long listing = resell(owner, unique("used"), "50.00");

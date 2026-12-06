@@ -73,7 +73,7 @@ class JwtAccessTest {
         mvc.perform(get("/api/admin/users")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/admin/users").header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/users").header("Authorization","Bearer "+tokens.issue("admin@example.com"))).andExpect(status().isOk());
-        mvc.perform(get("/seller/probe").header("Authorization","Bearer "+tokens.issue("seller@example.com"))).andExpect(status().isOk());
+        mvc.perform(get("/seller/probe").header("Authorization","Bearer "+tokens.issue("merchant@example.com"))).andExpect(status().isOk());
         mvc.perform(get("/seller/probe").header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isForbidden());
         mvc.perform(get("/buyer/probe").header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isOk());
     }
@@ -90,10 +90,10 @@ class JwtAccessTest {
 
     }
     @Test void sellerCannotReapplyForSellerAccess() throws Exception {
-        mvc.perform(get("/buyer/seller-application").header("Authorization","Bearer "+tokens.issue("seller@example.com"))).andExpect(status().isForbidden());
+        mvc.perform(get("/buyer/seller-application").header("Authorization","Bearer "+tokens.issue("merchant@example.com"))).andExpect(status().isForbidden());
     }
     @Test void aSellerHoldsBuyerTooAndAPlainBuyerMayApply() throws Exception {
-        String seller="Bearer "+tokens.issue("seller@example.com");
+        String seller="Bearer "+tokens.issue("merchant@example.com");
         mvc.perform(get("/api/auth/me").header("Authorization",seller)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.authorities[*].authority").value(org.hamcrest.Matchers.containsInAnyOrder("ROLE_BUYER","ROLE_MERCHANT")));
         mvc.perform(get("/buyer/probe").header("Authorization",seller)).andExpect(status().isOk());
@@ -106,12 +106,12 @@ class JwtAccessTest {
         for (String path : List.of("/actuator/prometheus", "/actuator/prometheus/names")) {
             mvc.perform(get(path)).andExpect(status().isFound()).andExpect(redirectedUrl("/signin"));
             mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isForbidden());
-            mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("seller@example.com"))).andExpect(status().isForbidden());
+            mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("merchant@example.com"))).andExpect(status().isForbidden());
             mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("admin@example.com"))).andExpect(status().isOk());
         }
     }
     @Test void adminRoleAndSignOutApiIsForAdminsOnly() throws Exception {
-        for (String token : List.of(tokens.issue("buyer@example.com"), tokens.issue("seller@example.com"))) {
+        for (String token : List.of(tokens.issue("buyer@example.com"), tokens.issue("merchant@example.com"))) {
             mvc.perform(put("/api/admin/users/7/roles").header("Authorization","Bearer "+token).contentType("application/json").content("{\"roles\":[\"BUYER\"]}")).andExpect(status().isForbidden());
             mvc.perform(post("/api/admin/users/7/signout").header("Authorization","Bearer "+token)).andExpect(status().isForbidden());
         }
@@ -198,7 +198,7 @@ class JwtAccessTest {
         // The page value is masked by Spring Security and is accepted for this cookie only.
         var page=mvc.perform(get("/api/auth/csrf").cookie(new Cookie(JwtService.COOKIE,jwt))).andReturn();
         String masked=((org.springframework.security.web.csrf.CsrfToken)page.getRequest().getAttribute("_csrf")).getToken();
-        mvc.perform(post("/api/auth/logout").cookie(new Cookie(JwtService.COOKIE,tokens.issue("seller@example.com"))).param("_csrf",masked)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/auth/logout").cookie(new Cookie(JwtService.COOKIE,tokens.issue("merchant@example.com"))).param("_csrf",masked)).andExpect(status().isForbidden());
         mvc.perform(post("/api/auth/logout").cookie(new Cookie(JwtService.COOKIE,jwt)).param("_csrf",masked)).andExpect(status().isOk());
     }
     @Test void responsesCarryContentSecurityAndReferrerPolicies() throws Exception {
@@ -222,10 +222,10 @@ class JwtAccessTest {
             mvc.perform(get(path)).andExpect(status().isFound()).andExpect(redirectedUrl("/signin"));
         }
     }
-    @Test void sellerOrderPagesAreOpenToBuyersAndSellersButTheRestOfSellerIsNot() throws Exception {
+    @Test void sellerOrderPagesAreOpenToMerchantsOnly() throws Exception {
         for (String path : List.of("/seller/orders", "/seller/orders/probe")) {
-            mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isOk());
-            mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("seller@example.com"))).andExpect(status().isOk());
+            mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("buyer@example.com"))).andExpect(status().isForbidden());
+            mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("merchant@example.com"))).andExpect(status().isOk());
             mvc.perform(get(path).header("Authorization","Bearer "+tokens.issue("admin@example.com"))).andExpect(status().isForbidden());
             mvc.perform(get(path)).andExpect(status().isFound());
         }

@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class DisplayTime {
-    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm 'UTC'xxx", Locale.ROOT);
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("dd MMM uuuu, HH:mm 'UTC'xxx", Locale.ROOT);
 

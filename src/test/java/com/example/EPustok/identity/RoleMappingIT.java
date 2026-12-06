@@ -170,7 +170,7 @@ class RoleMappingIT extends WebIT {
         html = page(admin, "/admin?page=" + before / AdminService.DEFAULT_SIZE);
         assertTrue(html.contains("action=\"/admin/users/" + seller.id() + "/roles\""));
         assertTrue(html.contains("action=\"/admin/users/" + seller.id() + "/signout\""));
-        assertTrue(html.contains("Buyer, Seller"));
+        assertTrue(html.contains("Buyer, Merchant"));
         assertFalse(html.contains("/admin/users/" + admin.id() + "/signout"));
 
         String sellerAccount = page(seller, "/buyer");
@@ -180,8 +180,9 @@ class RoleMappingIT extends WebIT {
         String buyerAccount = page(buyer(), "/buyer");
         assertTrue(buyerAccount.contains("/buyer/seller-application"));
         assertFalse(buyerAccount.contains("/seller/books"));
-        // One "Sales" link per navigation layout, whether the account is a buyer or also a seller.
-        assertEquals(count(buyerAccount, "href=\"/seller/orders\""), count(sellerAccount, "href=\"/seller/orders\""));
+        // Only merchants see "Sales" links, once per navigation layout (desktop dropdown and mobile section).
+        assertEquals(0, count(buyerAccount, "href=\"/seller/orders\""));
+        assertEquals(2, count(sellerAccount, "href=\"/seller/orders\""));
     }
 
     private static int count(String text, String part) {

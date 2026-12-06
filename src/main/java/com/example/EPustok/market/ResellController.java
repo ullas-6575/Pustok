@@ -149,9 +149,6 @@ public class ResellController {
         model.addAttribute("currentUserId", user.getId());
         model.addAttribute("isMerchant", user.hasRole(com.example.EPustok.identity.Role.MERCHANT));
         model.addAttribute("displayName", email.contains("@") ? email.substring(0, email.indexOf('@')) : email);
-        if (categories != null) {
-            model.addAttribute("categories", categories.findAll());
-        }
         return "resell";
     }
 
@@ -188,9 +185,6 @@ public class ResellController {
             String desc = form.description() == null ? "" : form.description().trim();
 
             Long categoryId = "RESELL".equals(type) ? form.categoryId() : null;
-            if ("RESELL".equals(type) && categoryId == null) {
-                return failed(flash, MarketLimits.CATEGORY_REQUIRED);
-            }
             if (categoryId != null && !categories.existsById(categoryId)) {
                 return failed(flash, "Choose a category from the list.");
             }

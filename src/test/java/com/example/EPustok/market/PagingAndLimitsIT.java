@@ -21,14 +21,15 @@ class PagingAndLimitsIT extends WebIT {
 
     @Test void hugeAndNegativePageNumbersAreNotServerErrors() throws Exception {
         Person buyer = buyer();
+        Person seller = seller();
         Person admin = admin();
-        book(seller(), unique("book"), "10.00", 1);
+        book(seller, unique("book"), "10.00", 1);
         for (String page : new String[] {"2147483647", "-5"}) {
             assertEquals(200, status(buyer, "/catalog?page=" + page));
             assertEquals(200, status(buyer, "/catalog?type=resell&page=" + page));
             assertEquals(200, status(admin, "/admin/applications?page=" + page));
             assertEquals(400, status(buyer, "/buyer/orders?page=" + page));
-            assertEquals(400, status(buyer, "/seller/orders?page=" + page));
+            assertEquals(400, status(seller, "/seller/orders?page=" + page));
             assertEquals(400, status(admin, "/admin/orders?page=" + page));
         }
         assertEquals(400, status(buyer, "/catalog?page=99999999999999999999"));

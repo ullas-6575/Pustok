@@ -163,8 +163,9 @@ public class CatalogController {
         String displayName = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
 
         model.addAttribute("book", book);
+        model.addAttribute("hasImage", bookImages != null && !bookImages.imageBookIds(List.of(id)).isEmpty());
         model.addAttribute("sellerName", profiles.findById(book.getSellerId())
-                .map(SellerProfile::getShopName).orElse("Pustok Seller"));
+                .map(SellerProfile::getShopName).orElse("Pustok Merchant"));
         model.addAttribute("isOwnBook", ownBook);
         model.addAttribute("canAddToCart", canUseCart(authentication) && !ownBook && book.getStock() > 0);
         model.addAttribute("displayName", displayName);
