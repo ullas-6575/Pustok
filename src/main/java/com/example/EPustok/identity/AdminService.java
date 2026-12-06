@@ -96,7 +96,7 @@ public class AdminService {
     }
 
     public record AccountView(Long id, String name, String email, List<String> roles, boolean enabled) {
-        /** For the account page, for example "Buyer, Seller". */
+        /** For the account page, for example "Buyer, Merchant". */
         public String rolesLabel() {
             return roles.stream().map(role -> role.charAt(0) + role.substring(1).toLowerCase(Locale.ROOT))
                     .collect(Collectors.joining(", "));

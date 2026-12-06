@@ -37,6 +37,7 @@ State-changing requests need a CSRF token. The one exception is `/api/**` called
 | GET | / | Signed in | Home with the newest books |
 | GET | /catalog | Signed in | Search and filter books and community listings |
 | GET | /catalog/books/{id} | Signed in | Book details |
+| GET | /catalog/books/{id}/image | Signed in | Book cover photo |
 | GET | /resell | Signed in | Own used-book listings and exchange offers |
 | POST | /resell | Signed in | BUYER creates exchange; MERCHANT creates resell or exchange |
 | POST | /resell/{id}/edit | Signed in | Owner edits an exchange; MERCHANT edits own resale |

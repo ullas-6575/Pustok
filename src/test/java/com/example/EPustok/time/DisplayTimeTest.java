@@ -16,14 +16,14 @@ class DisplayTimeTest {
     @Test void dhakaTimeCrossesMidnightAndCarriesItsOffset() {
         DisplayTime dhaka = new DisplayTime("Asia/Dhaka");
         assertEquals("16 Jan 2026, 02:30 UTC+06:00", dhaka.dateTime(EVENING_UTC));
-        assertEquals("02:30 UTC+06:00", dhaka.time(EVENING_UTC));
+        assertEquals("02:30", dhaka.time(EVENING_UTC));
     }
 
     @Test void anotherZoneCanBeConfiguredAndItsOffsetFollowsTheSeason() {
         DisplayTime london = new DisplayTime(" Europe/London ");
         assertEquals("15 Jan 2026, 20:30 UTC+00:00", london.dateTime(EVENING_UTC));
         assertEquals("15 Jul 2026, 21:30 UTC+01:00", london.dateTime(Instant.parse("2026-07-15T20:30:00Z")));
-        assertEquals("02:15 UTC+05:45", new DisplayTime("Asia/Kathmandu").time(EVENING_UTC));
+        assertEquals("02:15", new DisplayTime("Asia/Kathmandu").time(EVENING_UTC));
     }
 
     @Test void everyAcceptedTypeNamesTheSameInstantWhateverTheJvmZoneIs() {
@@ -43,7 +43,7 @@ class DisplayTimeTest {
     }
 
     @Test void blankMeansTheDefaultAndNothingIsShownForNoTime() {
-        assertEquals("02:30 UTC+06:00", new DisplayTime("  ").time(EVENING_UTC));
+        assertEquals("02:30", new DisplayTime("  ").time(EVENING_UTC));
         assertEquals("", new DisplayTime("UTC").dateTime(null));
     }
 

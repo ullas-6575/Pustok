@@ -44,8 +44,8 @@ class AdminServiceTest {
         assertEquals(java.util.List.of("BUYER"), view.roles());
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc, org.mockito.Mockito.times(2)).update(sql.capture(), eq(7L));
-        assertTrue(sql.getAll().stream().anyMatch(query -> query.contains("seller_profile") && query.contains("'REJECTED'")));
-        assertTrue(sql.getAll().stream().anyMatch(query -> query.contains("marketplace_resell_listings") && query.contains("'CLOSED'")));
+        assertTrue(sql.getAllValues().stream().anyMatch(query -> query.contains("seller_profile") && query.contains("'REJECTED'")));
+        assertTrue(sql.getAllValues().stream().anyMatch(query -> query.contains("marketplace_resell_listings") && query.contains("'CLOSED'")));
     }
 
     @Test void sellerRoleIsOnlyGrantedByApproval() {
@@ -122,7 +122,7 @@ class AdminServiceTest {
         account(2L, Role.MERCHANT, Role.BUYER);
         var view = admin.setEnabled(2L, true);
         assertEquals(java.util.List.of("BUYER", "MERCHANT"), view.roles());
-        assertEquals("Buyer, Seller", view.rolesLabel());
+        assertEquals("Buyer, Merchant", view.rolesLabel());
     }
 
     @Test void accountListingClampsSizeAndPage() {

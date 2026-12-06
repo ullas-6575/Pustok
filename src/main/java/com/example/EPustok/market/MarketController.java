@@ -113,14 +113,15 @@ String back="/seller/books";
 if(binding.hasErrors()) return failed(flash,back,"Check the book details: title and author are required (up to 255 characters), the price must be between 0.01 and "+MarketLimits.MAX_PRICE+" and stock between 0 and "+MarketLimits.MAX_STOCK+".");
 try{
 long seller=uid(a);approved(seller);
-BookImageService.ProcessedImage processedImage=bookImages.prepare(image);
 Book b=id==null?new Book(seller):owned(id,seller);
 if(id!=null&&(f.version()==null||f.version()!=b.getVersion())) throw new ResponseStatusException(HttpStatus.CONFLICT,STALE_BOOK);
-b.update(f.title().trim(),f.author().trim(),f.price(),f.stock(),categories.findById(f.categoryId()).orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown category")));
+Category category=categories.findById(f.categoryId()).orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown category"));
+BookImageService.ProcessedImage processedImage=bookImages.prepare(image);
+b.update(f.title().trim(),f.author().trim(),f.price(),f.stock(),category);
 // Only new books are limited; editing existing ones is not.
 if(id==null&&limiter.listingLimitReached(seller)) return failed(flash,back,AuthRateLimiter.LISTING_THROTTLED);
-books.save(b);
-bookImages.save(b.getId(),processedImage);
+Book saved=books.save(b);
+bookImages.save(saved!=null?saved.getId():b.getId(),processedImage);
 flash.addFlashAttribute("message",id==null?"Book added to your shelf.":"Book updated.");
 }catch(ResponseStatusException e){return failed(flash,back,e);
 }catch(OptimisticLockingFailureException e){return failed(flash,back,STALE_BOOK);

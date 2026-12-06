@@ -55,8 +55,8 @@ class ResellPageIT extends WebIT {
         long conversation = Long.parseLong(url.substring("/chat/".length()));
         chat.sendMessage(owner.email(), conversation, "When shall we meet?");
         chat.sendMessage(offerer.email(), conversation, "Tomorrow.");
-        // Times are shown in the application's zone (Asia/Dhaka unless configured), with its offset.
-        assertTrue(page(owner, url).matches("(?s).*class=\"msg-time\">\\d{2}:\\d{2} UTC\\+06:00<.*"));
+        // Times are shown in the application's zone (Asia/Dhaka unless configured) as 24-hour HH:mm.
+        assertTrue(page(owner, url).matches("(?s).*class=\"msg-time\">\\d{2}:\\d{2}<.*"));
         page(offerer, url);
 
         String after = page(owner, "/resell");

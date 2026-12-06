@@ -16,9 +16,12 @@
     <div class="book-grid">
       <article class="book-card catalog-card">
         <div class="book-cover cover-one">
+          <img class="book-cover-image" th:if="${hasImage}" th:src="@{/catalog/books/{id}/image(id=${book.id})}" th:alt="${'Cover of ' + book.title}">
+          <th:block th:unless="${hasImage}">
           <span class="tag" th:text="${book.category != null ? book.category.name : 'Book'}">Category</span>
           <div class="book-name" th:text="${book.title}">Book Title</div>
           <small th:text="${book.author}">Author</small>
+          </th:block>
         </div>
 
         <div class="book-info">
